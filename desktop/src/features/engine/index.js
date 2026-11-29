@@ -7,5 +7,6 @@ module.exports = {
   get client() { return require('./client'); },
   get errors() { return require('./errors'); },
   get launch() { return require('./launch'); },
+  get ollama() { return require('./ollama'); },
   get service() { return require('./service'); },
 };

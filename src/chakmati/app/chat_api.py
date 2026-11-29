@@ -1,10 +1,12 @@
 """HTTP routes of the conversation: a message (plain or streamed), and the jobs it starts (state, stream, screenshots, questions, Parar)."""
 
 import asyncio
+import logging
 import re
 from collections.abc import AsyncIterator
 from typing import Annotated
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
@@ -19,6 +21,22 @@ from chakmati.shared.jobs import CANCELLED, DONE, FAILED, JobStore, Worker
 class MessageIn(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
     attachments: list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]] = Field(default_factory=list, max_length=5)  # ids of attached files
+
+
+log = logging.getLogger(__name__)
+
+OLLAMA_DOWN = "Não consegui falar com o Ollama, o programa que roda o modelo. Abra o Ollama e tente de novo."
+OLLAMA_DROPPED = "A conexão com o Ollama caiu no meio da resposta. Tente de novo."
+OLLAMA_SLOW = "O modelo demorou demais para responder. Tente de novo."
+
+
+def model_error(exc: httpx.TransportError) -> str:
+    """What the person is told when the local model cannot be reached (the usual cause is the Ollama program not running)."""
+    if isinstance(exc, httpx.ConnectError):
+        return OLLAMA_DOWN
+    if isinstance(exc, httpx.TimeoutException):
+        return OLLAMA_SLOW
+    return OLLAMA_DROPPED
 
 
 STREAM_POLL_SECONDS = 0.05
@@ -138,11 +156,15 @@ def router(engine: Engine, store: JobStore, worker: Worker | None, frames: Frame
     @router.post("/message/stream")
     async def post_message_stream(body: MessageIn):
         async def events() -> AsyncIterator[str]:
-            async for event in engine.handle_stream(body.text, body.attachments):
-                yield sse(event)
-                if event["type"] == "job":
-                    async for job_event in job_events(event["job_id"]):
-                        yield sse(job_event)
+            try:
+                async for event in engine.handle_stream(body.text, body.attachments):
+                    yield sse(event)
+                    if event["type"] == "job":
+                        async for job_event in job_events(event["job_id"]):
+                            yield sse(job_event)
+            except httpx.TransportError as exc:  # the headers are already sent: say it as an event, or the app only sees a dropped connection
+                log.warning("the local model could not be reached: %s", exc)
+                yield sse({"type": "error", "error": model_error(exc)})
 
         return StreamingResponse(events(), media_type="text/event-stream", headers=SSE_HEADERS)
 

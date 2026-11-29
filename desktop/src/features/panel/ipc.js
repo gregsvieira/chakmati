@@ -58,6 +58,7 @@ function register() {
       if (typeof text !== 'string' || !text.trim() || text.length > MAX_TEXT) return { error: 'Pedido inválido.' };
       const files = Array.isArray(attachments) ? attachments.filter((id) => typeof id === 'string' && /^[0-9a-f]{32}$/.test(id)).slice(0, 5) : [];
       if (!ctx.state.engineUp) return { error: 'O motor não está rodando. Inicie o Chakmati.' };
+      if (!ctx.settings.cloudProvider) await engineService.ensureOllamaRunning();   // Ollama may have been closed since the app opened; the engine says it plainly if it still cannot be reached
       // a command arrived: the microphone stops waiting for one (the wake phrase itself starts the wait again once answered)
       ctx.state.awakeUntil = 0;
       widgetMood.syncListening();
