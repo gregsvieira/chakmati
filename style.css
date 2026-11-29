@@ -12,15 +12,23 @@
   --wine: #b5233c;
   --halo: #bfe0f3;
   --shadow: 0 12px 32px rgba(20, 33, 61, 0.14);
+  --edge: rgba(20, 33, 61, 0.11);   /* the soft darkening at the top and bottom of the window */
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-head: ui-rounded, "SF Pro Rounded", "Nunito", var(--font);
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --bg: #0f1730; --bg-2: #16213a; --ink: #eef1f5; --muted: #b4c0d8; --card: #1b2848; --rule: #2e3c62;
-    --petrol: #7cc0e8; --petrol-ink: #0f1730; --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    --petrol: #7cc0e8; --petrol-ink: #0f1730; --shadow: 0 12px 32px rgba(0, 0, 0, 0.45); --edge: rgba(0, 0, 0, 0.34);
   }
 }
+:root[data-theme="dark"] {   /* the person chose the dark theme with the button (wins over the system) */
+  color-scheme: dark;
+  --bg: #0f1730; --bg-2: #16213a; --ink: #eef1f5; --muted: #b4c0d8; --card: #1b2848; --rule: #2e3c62;
+  --petrol: #7cc0e8; --petrol-ink: #0f1730; --shadow: 0 12px 32px rgba(0, 0, 0, 0.45); --edge: rgba(0, 0, 0, 0.34);
+}
+:root[data-theme="light"] { color-scheme: light; }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body { margin: 0; font: 19px/1.65 var(--font); color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
@@ -162,7 +170,8 @@ footer { padding: 40px 6vw 60px; text-align: center; color: var(--muted); font-s
 .tip-tail { position: absolute; left: 22px; top: -7px; width: 12px; height: 12px; background: var(--card); border: 1px solid var(--rule); border-bottom: 0; border-right: 0; transform: rotate(45deg); }
 .tip:hover .tip-card, .tip:focus .tip-card, .tip:focus-within .tip-card { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
 @media (prefers-reduced-motion: reduce) { .tip-card { transition: none; } }
-@media (prefers-color-scheme: dark) { .badge b.azul { border-bottom-color: #3b6fd4; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .badge b.azul { border-bottom-color: #3b6fd4; } }
+:root[data-theme="dark"] .badge b.azul { border-bottom-color: #3b6fd4; }
 
 /* ---------- reveal on scroll: each phrase and card rises into place as it comes into view ---------- */
 .reveal-on .rv { opacity: 0; transform: translateY(28px); transition: opacity 0.6s ease, transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1); transition-delay: var(--d, 0ms); }
@@ -356,3 +365,22 @@ footer.legal a { color: inherit; text-decoration-color: var(--rule); }
 
 /* a spoken example set larger, on several lines */
 .say.big { padding: 16px 24px; font-size: 1.12rem; line-height: 1.55; border-radius: 20px 20px 20px 5px; }
+
+/* The top and the bottom of the window fade into a soft, slightly darker blur: while scrolling, only what is in the middle stays sharp,
+   not the real top and end of the page. Fixed to the window, never in the way of a click. */
+body::before, body::after {
+  content: ""; position: fixed; left: 0; right: 0; height: 16vh; z-index: 40; pointer-events: none;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+body::before { top: 0; background: linear-gradient(to bottom, var(--edge), transparent); -webkit-mask-image: linear-gradient(to bottom, #000 35%, transparent); mask-image: linear-gradient(to bottom, #000 35%, transparent); }
+body::after { bottom: 0; background: linear-gradient(to top, var(--edge), transparent); -webkit-mask-image: linear-gradient(to top, #000 35%, transparent); mask-image: linear-gradient(to top, #000 35%, transparent); }
+@media (max-width: 860px) { body::before { display: none; } body::after { height: 10vh; } }   /* on a phone the character sits fixed at the top: it must stay sharp */
+@media (prefers-reduced-transparency: reduce) { body::before, body::after { -webkit-backdrop-filter: none; backdrop-filter: none; } }
+@media print { body::before, body::after { display: none; } }
+
+/* the light / dark button, in the first part of each page (hidden until the script shows it: without JavaScript there is nothing to press) */
+.hero-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 10px; }
+.hero-top .eyebrow { margin: 0; }
+.theme-toggle { font: 700 14px/1 var(--font-head); color: var(--ink); background: var(--card); border: 1px solid var(--rule); border-radius: 999px; padding: 9px 14px; cursor: pointer; box-shadow: var(--shadow); transition: border-color 0.2s, transform 0.2s; }
+.theme-toggle:hover, .theme-toggle:focus-visible { border-color: var(--petrol); transform: translateY(-1px); }
+.theme-toggle[hidden] { display: none; }
