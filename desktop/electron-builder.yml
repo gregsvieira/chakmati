@@ -45,6 +45,7 @@ extraResources:
       - uv.exe
 mac:
   category: public.app-category.productivity
+  icon: build/icon.png      # 1024x1024; electron-builder makes the .icns from it
   identity: null            # no signing certificate yet: the installers are unsigned (macOS shows a warning on first open)
   extendInfo:
     NSCalendarsUsageDescription: O Chakmati lê e cria compromissos na sua agenda quando você pede.
@@ -58,6 +59,7 @@ pkg:
   allowAnywhere: false
   allowCurrentUserHome: false
 win:
+  icon: build/icon.png      # the same picture; the .ico (16 to 256 px) is made from it
   target:
     - target: nsis
       arch: [x64]
@@ -69,6 +71,7 @@ nsis:
   createDesktopShortcut: false       # the desktop shortcut is the person's choice, in the Chakmati's own wizard
   shortcutName: Chakmati
 linux:
+  icon: build/icon.png
   category: Utility                  # the .deb installs a launcher in the applications menu
   executableName: chakmati
   maintainer: Gregory Vieira <89167868+gregsvieira@users.noreply.github.com>   # the .deb requires one; the GitHub no-reply address, not a personal e-mail
