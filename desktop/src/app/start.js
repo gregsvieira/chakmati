@@ -53,6 +53,7 @@ if (!app.requestSingleInstanceLock()) {
     if (ctx.settings.talk) panelWindow.createPanel(); // keep the microphone listening even with the panel closed
     trayMenu.createTray();
     trayMenu.registerShortcuts();
+    if (!ctx.settings.cloudProvider) engineService.ensureOllamaRunning();   // the model runs in Ollama: open it if it is installed and stopped (not awaited: the engine starts meanwhile)
     if (!(await ctx.engine.health())) await engineService.startEngine();
     await voiceService.refreshVoiceStatus();
     if (ctx.settings.enhancedVoice && ctx.state.voice && !ctx.state.voice.installed) voiceService.downloadVoice(); // chosen (and approved) in the setup wizard; a failure turns it off again

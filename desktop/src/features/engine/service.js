@@ -5,6 +5,7 @@ const { app } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { engineLaunch, toolPath: engineToolPath } = require('./launch');
+const { ensureOllama } = require('./ollama');
 const { spawn } = require('node:child_process');
 const settingsLib = require('../settings').settings;
 const ctx = require('../../shared/context');
@@ -166,6 +167,20 @@ async function startEngine() {
   return true;
 }
 
+// Ollama runs the model. If it is installed but stopped it is started here; if it is missing, or does not answer, the person is told once.
+let ollamaWarned = false;
+async function ensureOllamaRunning() {
+  const result = await ensureOllama();
+  if (result === 'missing' && !ollamaWarned) {
+    ollamaWarned = true;
+    widgetMood.localNotice('O Ollama não está instalado neste computador. Instale em ollama.com/download e abra o Chakmati de novo.');
+  } else if (result === 'not-ready' && !ollamaWarned) {
+    ollamaWarned = true;
+    widgetMood.localNotice('O Ollama não respondeu. Abra o Ollama e tente de novo.');
+  } else if (result === 'running' || result === 'started') ollamaWarned = false;
+  return result;
+}
+
 async function restartEngine() {
   if (!ctx.engineProcess) return false;
   const old = ctx.engineProcess;
@@ -175,4 +190,4 @@ async function restartEngine() {
   return startEngine();
 }
 
-Object.assign(module.exports, { projectRoot, refreshOverview, autoApproveNew, syncStanding, syncKeepAwake, syncPersonality, syncPronouns, restartEngine, healthLoop, noticeLoop, startEngine });
+Object.assign(module.exports, { projectRoot, refreshOverview, autoApproveNew, syncStanding, syncKeepAwake, syncPersonality, syncPronouns, ensureOllamaRunning, restartEngine, healthLoop, noticeLoop, startEngine });
