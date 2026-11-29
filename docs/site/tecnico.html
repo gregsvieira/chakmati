@@ -6,6 +6,7 @@
   <title>Chakmati: tecnologia e arquitetura</title>
   <meta name="description" content="Como o Chakmati funciona por dentro: Electron, FastAPI, Ollama, streaming por SSE, RAG leve com BM25, OCR, agente de navegador, voz, segurança e o convite para plugins.">
   <link rel="stylesheet" href="style.css">
+  <script>try{var t=localStorage.getItem("chakmati-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
   <a class="skip" href="#story">Pular para o texto</a>
@@ -32,7 +33,7 @@
     <main class="story" id="story">
 
       <section class="step hero" id="inicio" data-icon="🧠" data-label="Visão geral" data-mood="smile" data-name="Agora em técniquês" data-sub="o que roda por baixo do boneco">
-        <p class="eyebrow">Tecnologia e arquitetura</p>
+        <div class="hero-top"><p class="eyebrow">Tecnologia e arquitetura</p><button type="button" class="theme-toggle" id="theme-toggle" hidden></button></div>
         <h1>Um assistente local, por dentro.</h1>
         <p class="badges"><span class="badge"><b class="verde">Gratuito.</b></span><span class="badge"><b class="amarelo">Open Source.</b></span><span class="badge"><b class="azul">Brasileiro.</b> <small class="tip" tabindex="0" aria-describedby="tip-demais">(até demais)<span class="tip-card" id="tip-demais" role="tooltip"><i class="tip-rule"></i>Não pergunte ao Chakmati:<b>“Quem inventou o avião?”</b><b>“Qual é a águia mais imponente?”</b><b>“Pelé ou Maradona?”</b><b>“Qual é a maior banda de rock do mundo?”</b><b>“Quem é o maior cantor de surf music do mundo?”</b><b class="tip-more">...</b><i class="tip-tail"></i></span></small></span></p>
         <p class="lead">O Chakmati é um app de desktop (Electron) que conversa, por HTTP local, com um motor em Python (FastAPI). O motor fala com um LLM rodando na própria máquina, via Ollama. Por padrão, nada precisa sair do computador.</p>
