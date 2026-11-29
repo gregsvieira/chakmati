@@ -12,6 +12,27 @@
   // the colour behind him, one per mood
   const HALO = { smile: '#bfe0f3', bored: '#d9dde6', thinking: '#cfe3ff', angry: '#f7c9cf', drunk: '#ffe3a8', sleeping: '#c9d3ea' };
 
+  // light / dark: the button in the first part. Without a choice the system decides (CSS); a choice is kept in this browser and wins over the system.
+  const toggle = document.getElementById('theme-toggle');
+  if (toggle) {
+    const dark = window.matchMedia('(prefers-color-scheme: dark)');
+    const current = () => root.dataset.theme || (dark.matches ? 'dark' : 'light');
+    const paint = () => {
+      const isDark = current() === 'dark';
+      toggle.textContent = isDark ? '☀️ Modo claro' : '🌙 Modo escuro';
+      toggle.setAttribute('aria-label', isDark ? 'Mudar para o modo claro' : 'Mudar para o modo escuro');
+    };
+    toggle.addEventListener('click', () => {
+      const next = current() === 'dark' ? 'light' : 'dark';
+      root.dataset.theme = next;
+      try { localStorage.setItem('chakmati-theme', next); } catch (e) { /* private window or blocked storage: it just is not remembered */ }
+      paint();
+    });
+    (dark.addEventListener ? dark.addEventListener.bind(dark, 'change') : dark.addListener.bind(dark))(paint);   // the system changed and the person has not chosen
+    paint();
+    toggle.hidden = false;
+  }
+
   // the other faces are fetched when the browser is idle (the first one is already on screen): a modest connection is not asked for 1 MB at once
   const load = (img) => { if (img.dataset.src && !img.src) img.src = img.dataset.src; };
   const lazy = () => imgs.forEach(load);
