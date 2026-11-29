@@ -189,7 +189,7 @@ O Chakmati é software livre sob a **Apache License 2.0** ([LICENSE](LICENSE)): 
 
 A licença cobre o código e as imagens criadas pelo autor. **Não** cobre o personagem a quem o projeto presta homenagem (o robô porteiro do Castelo Rá-Tim-Bum), o nome e a imagem de Cláudio Chakmati nem o universo do programa: pertencem aos seus titulares.
 
-Feito por **Gregory Vieira**, engenheiro de software brasileiro · [Instagram](https://www.instagram.com/gregvieirafit/) · [LinkedIn](https://www.linkedin.com/in/greg-vieira/). O boneco foi criado com [Meshy](https://www.meshy.ai) (plano gratuito, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)): *Created with Meshy*.
+Feito por **Gregory Vieira**, engenheiro de software brasileiro · [Instagram](https://www.instagram.com/gregvieirafit/) · [LinkedIn](https://www.linkedin.com/in/greg-vieira/). O boneco foi criado com [Meshy](https://www.meshy.ai): *Created with Meshy*.
 
 ---
 
