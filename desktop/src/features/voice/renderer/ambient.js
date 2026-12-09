@@ -76,7 +76,7 @@
 
   // Only when the speech that just ended leaves the assistant waiting for a command (not after an ordinary answer).
   function chimeIfWaiting() {
-    if (P.state && P.state.settings.talk && ((P.state.overview && P.state.overview.awake) || awaitingSetting())) chime();
+    if (P.state && P.state.settings.talk && ((P.state.overview && P.state.overview.awake) || awaitingSetting() || P.awaitingRead())) chime();
   }
 
   async function handleUtterance(chunks, rate) {
@@ -92,7 +92,7 @@
         return;
       }
       const text = (res.text || '').trim();
-      if (!window.ListenPolicy.shouldAct({ text, wake: res.wake, awake: res.awake || awaitingSetting() })) return;
+      if (!window.ListenPolicy.shouldAct({ text, wake: res.wake, awake: res.awake || awaitingSetting() || P.awaitingRead() })) return;
       if (P.state && P.state.busy) { queued = { text, at: Date.now() }; return; } // still answering the last one: do this next
       P.submit(text, { voice: true });
     } finally {

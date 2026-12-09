@@ -72,7 +72,7 @@ def test_notices_returns_what_is_newer_than_the_cursor(tmp_path):
     body = client.get("/notices", params={"after": 0}).json()
     assert body["last_id"] == 2 and [n["id"] for n in body["notices"]] == [1, 2]
     first = body["notices"][0]
-    assert set(first) == {"id", "kind", "text", "masked", "ts", "key"} and first["kind"] == "whatsapp"
+    assert set(first) == {"id", "kind", "text", "masked", "ts", "key", "chat", "count"} and first["kind"] == "whatsapp"
     assert [n["id"] for n in client.get("/notices", params={"after": 1}).json()["notices"]] == [2]
     assert client.get("/notices", params={"after": 2}).json() == {"notices": [], "last_id": 2}
 

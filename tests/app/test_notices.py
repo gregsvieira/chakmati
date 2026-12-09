@@ -86,6 +86,30 @@ async def test_a_new_message_announces_the_sender_and_has_a_name_free_masked_ver
     assert n.key == "1@lid"
 
 
+async def test_a_message_from_one_person_carries_the_chat_and_the_count_for_the_read_offer():
+    board, wa = NoticeBoard(), FakeWhatsApp([chat(1, "Maria", 0), chat(2, "Família", 0, group=True)])
+    w = WhatsAppWatcher(wa, board)
+    await w.poll_once()
+    mark = board.last_id
+    wa.chats_now = [chat(1, "Maria", 3), chat(2, "Família", 2, group=True)]
+    await w.poll_once()
+    one, group = sorted(board.since(mark), key=lambda n: n.key)
+    assert (one.chat, one.count) == ("1@lid", 3)            # a conversation with a person: the app may offer to read it
+    assert (group.chat, group.count) == ("", 0)             # a group: no offer
+
+
+async def test_many_chats_at_once_have_no_read_offer():
+    board = NoticeBoard()
+    wa = FakeWhatsApp([chat(i, f"P{i}", 0) for i in range(1, 6)])
+    w = WhatsAppWatcher(wa, board)
+    await w.poll_once()
+    mark = board.last_id
+    wa.chats_now = [chat(i, f"P{i}", 1) for i in range(1, 6)]
+    await w.poll_once()
+    (n,) = board.since(mark)
+    assert (n.chat, n.count) == ("", 0)
+
+
 async def test_several_messages_groups_and_unchanged_state():
     board, wa = NoticeBoard(), FakeWhatsApp([chat(1, "Maria", 1), chat(2, "Família", 0, group=True)])
     w = WhatsAppWatcher(wa, board)

@@ -157,6 +157,16 @@
   });
 
   P.reloadChat = () => (P.currentChat ? loadMessages(P.currentChat) : null);
-  Object.assign(P, { waGate, showWhatsAppNotice, subgroup, renderMessages, renderPendingMark });
+  // "Deseja que eu leia?": a "sim" or "não" heard (or typed) while the question is open is the answer, never a command for the engine.
+  const awaitingRead = () => !!(P.state && P.state.readOffer && Date.now() < P.state.readOffer.until);
+  function tryReadOffer(clean) {
+    if (!awaitingRead()) return false;
+    const answer = window.ReadOffer.answerOf(clean);
+    if (!answer) return false;        // anything else is a normal request, and the question stays open until it expires
+    api.readOffer(answer === 'yes');
+    return true;
+  }
+
+  Object.assign(P, { waGate, showWhatsAppNotice, subgroup, renderMessages, renderPendingMark, awaitingRead, tryReadOffer });
 
 })();

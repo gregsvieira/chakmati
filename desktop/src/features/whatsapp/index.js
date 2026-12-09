@@ -4,4 +4,6 @@
 module.exports = {
   get ipc() { return require('./ipc'); },
   get openwa() { return require('./openwa'); },
+  get readService() { return require('./read-service'); },
+  get readOffer() { return require('./read-offer'); },
 };

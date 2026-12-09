@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('assistant', {
     onListening: (cb) => listen('widget:listening', cb),
     onBell: (cb) => listen('widget:bell', cb),
     onVoice: (cb) => listen('widget:voice', cb),
+    onRead: (cb) => listen('widget:read', cb),
+    readOffer: (yes) => send('widget:read-offer', yes === true),
     onStill: (cb) => listen('widget:still', cb),
     onBackdrop: (cb) => listen('widget:backdrop', cb),
     ready: () => send('widget:ready'),
@@ -55,6 +57,7 @@ contextBridge.exposeInMainWorld('assistant', {
   panel: {
     onState: (cb) => listen('panel:state', cb),
     onOtherSpeaking: (cb) => listen('panel:other-speaking', cb),
+    readOffer: (yes) => ipcRenderer.invoke('panel:read-offer', yes === true),
     onMessage: (cb) => listen('panel:message', cb),
     ready: () => send('panel:ready'),
     close: () => send('panel:close'),

@@ -14,6 +14,11 @@ body.backdrop { background: #c4cad6; } /* only used for design snapshots; the re
 }
 #bubble p { margin: 0; overflow-wrap: anywhere; }
 #bubble.hidden { display: none; }
+#bubble .offer { display: flex; gap: 8px; margin-top: 8px; }
+#bubble .offer[hidden] { display: none; }
+#bubble .offer button { font: inherit; font-size: 13px; padding: 5px 14px; border-radius: 999px; border: 1px solid var(--rule); background: var(--surface); color: var(--text); cursor: pointer; }
+#bubble .offer #offer-yes { background: var(--petrol); color: var(--petrol-ink, #fff); border-color: transparent; }
+#bubble .offer button:hover, #bubble .offer button:focus-visible { filter: brightness(1.08); }
 #bubble.enter { animation: bubble-in 0.18s ease-out; }
 @keyframes bubble-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
 
