@@ -11,6 +11,7 @@ const widgetWindow = require('../widget').window;
 const widgetMood = require('../widget').mood;
 const engineService = require('../engine').service;
 const trayMenu = require('../tray').menu;
+const whatsapp = require('../whatsapp');
 
 let panelTimer = null;
 
@@ -76,7 +77,7 @@ function panelState() {
     homeNote: ctx.state.homeNote || '',
     voice: ctx.state.voice,
     ownsEngine: !!ctx.engineProcess,
-    canOpenWa: !!engineService.projectRoot(),
+    canOpenWa: whatsapp.openwa.openwaAvailable(),
     panelOpen: ctx.state.panelOpen,
     panelMode: ctx.panelMode,
     hotkeys: { toggle: prettyHotkey(HOTKEYS.toggle), panic: prettyHotkey(HOTKEYS.panic) },

@@ -38,6 +38,8 @@ extraResources:
     to: legal/DISCLAIMER.md
   - from: ../PRIVACY.md
     to: legal/PRIVACY.md
+  - from: ../scripts/openwa.sh        # the WhatsApp bridge setup/launcher, run with bash from the app resources (Mac)
+    to: scripts/openwa.sh
   - from: build/bin
     to: bin
     filter:

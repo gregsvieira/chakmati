@@ -7,6 +7,11 @@ const { app } = require('electron');
 const ctx = require('../../shared/context');
 const { sleep } = require('../../shared/util');
 const engineService = require('../engine').service;
+const { openwaScriptPath, canOpenWa } = require('./script');
+
+// The installed app has no checkout: the script comes from the app's resources.
+const scriptWhere = () => ({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, repoRoot: engineService.projectRoot() });
+const openwaAvailable = () => canOpenWa(scriptWhere());
 
 let owaWatch = null;
 
@@ -22,11 +27,11 @@ async function owaHealth() {
 }
 
 function owaScript(arg, { detached = false } = {}) {
-  const root = engineService.projectRoot();
+  const script = openwaScriptPath(scriptWhere());
   const logFile = path.join(app.getPath('userData'), 'openwa.log');
   const log = fs.openSync(logFile, 'a');
   const env = { ...process.env, PATH: `${process.env.PATH || ''}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin` };
-  const child = spawn('bash', [path.join(root, 'scripts', 'openwa.sh'), arg], { cwd: root, stdio: ['ignore', log, log], env, detached });
+  const child = spawn('bash', [script, arg], { cwd: require('node:os').homedir(), stdio: ['ignore', log, log], env, detached });
   fs.closeSync(log);
   if (detached) child.unref();
   return child;
@@ -109,8 +114,7 @@ function openWaSetup() {
 }
 
 async function openWaSetupOnce() {
-  const root = engineService.projectRoot();
-  if (!root) return { ok: false, error: 'Não encontrei a pasta do Chakmati.' };
+  if (!openwaAvailable()) return { ok: false, error: 'Não encontrei o script do OpenWA neste Chakmati.' };
   const health = await owaHealth();
   if (health && health.connected) { engineService.refreshOverview(); return { ok: true, message: 'O WhatsApp já está conectado.' }; }
   // Not connected: always start again with a fresh visible window. An old one may be minimized, hidden or stuck, and
@@ -164,3 +168,4 @@ async function recoverStuckSession(overview, now = Date.now()) {
 }
 
 Object.assign(module.exports, { openWaSetup, recoverStuckSession, isStuckError });
+module.exports.openwaAvailable = openwaAvailable;   // whether the panel offers the connect button
