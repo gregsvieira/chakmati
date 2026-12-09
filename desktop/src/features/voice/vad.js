@@ -39,6 +39,7 @@
     let frames = 0;
     const a = {
       speaking: false,
+      minSpeechMs,   // settable: while an answer is expected a short "sim" must count
       get floor() { return floor; },
       push(rms, dtMs) {
         if (floor === null) { floor = rms; return null; }
@@ -62,7 +63,7 @@
           return 'drop';
         }
         if (silent >= silenceMs || utterMs >= maxMs) {
-          const words = speechMs >= minSpeechMs;
+          const words = speechMs >= a.minSpeechMs;
           a.speaking = false; loud = 0; silent = 0; speechMs = 0; utterMs = 0; sumRms = 0; frames = 0;
           return words ? 'end' : 'drop';
         }
