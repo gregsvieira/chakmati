@@ -78,6 +78,7 @@ function panelState() {
     voice: ctx.state.voice,
     ownsEngine: !!ctx.engineProcess,
     canOpenWa: whatsapp.openwa.openwaAvailable(),
+    readOffer: (() => { const o = whatsapp.readService.currentOffer(); return o ? { until: o.until } : null; })(),
     panelOpen: ctx.state.panelOpen,
     panelMode: ctx.panelMode,
     hotkeys: { toggle: prettyHotkey(HOTKEYS.toggle), panic: prettyHotkey(HOTKEYS.panic) },

@@ -25,6 +25,8 @@ class Notice:
     masked: str
     ts: float
     key: str = ""
+    chat: str = ""   # a conversation with one person: the app may offer to read its new messages
+    count: int = 0   # how many new messages
 
 
 class NoticeBoard:
@@ -38,8 +40,8 @@ class NoticeBoard:
     def last_id(self) -> int:
         return self._next - 1
 
-    def add(self, kind: str, text: str, masked: str, key: str = "") -> Notice:
-        notice = Notice(self._next, kind, text, masked, self._now(), key)
+    def add(self, kind: str, text: str, masked: str, key: str = "", chat: str = "", count: int = 0) -> Notice:
+        notice = Notice(self._next, kind, text, masked, self._now(), key, chat, count)
         self._next += 1
         self._items.append(notice)
         for waiter in self._waiters:

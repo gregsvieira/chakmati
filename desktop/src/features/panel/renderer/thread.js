@@ -83,6 +83,7 @@
     const clean = text.trim();
     if (!clean || (P.state && P.state.busy)) return;
     if (P.trySettings(clean)) return;
+    if (P.tryReadOffer(clean)) return;
     const waiting = thread.slice().reverse().find((t) => t.own && !t.decision);
     if (waiting && /regrav|grav\w* (de novo|novamente)/i.test(clean)) { P.redoOwnVoice(waiting); return; }
     thread.push({ role: 'user', text: clean, status: 'done' });

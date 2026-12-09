@@ -27,7 +27,7 @@ def router(engine: Engine, notices: NoticeBoard, calendar: CalendarService | Non
             after = 0
         found = await notices.wait_for(after, wait) if wait > 0 else notices.since(after)
         return {
-            "notices": [{"id": n.id, "kind": n.kind, "text": n.text, "masked": n.masked, "ts": n.ts, "key": n.key} for n in found],
+            "notices": [{"id": n.id, "kind": n.kind, "text": n.text, "masked": n.masked, "ts": n.ts, "key": n.key, "chat": n.chat, "count": n.count} for n in found],
             "last_id": found[-1].id if found else notices.last_id,
         }
 

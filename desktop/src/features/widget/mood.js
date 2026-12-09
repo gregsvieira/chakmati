@@ -76,9 +76,10 @@ function refreshMood() {
 }
 
 function showBubble(notice) {
-  const text = present(notice, ctx.settings.masked);
+  const offer = require('../whatsapp').readService.noteOffer(notice);   // a message from one person: "Deseja que eu leia?"
+  const text = require('../whatsapp').readOffer.spokenText(present(notice, ctx.settings.masked), offer);
   ctx.state.bubbleVisible = true;
-  sendTo(ctx.widgetWin, 'widget:bubble', { text, kind: notice.kind, id: notice.id });
+  sendTo(ctx.widgetWin, 'widget:bubble', { text, kind: notice.kind, id: notice.id, offer: !!offer });
   refreshMood();
   clearTimeout(ctx.bubbleTimer);
   const startedAt = Date.now();

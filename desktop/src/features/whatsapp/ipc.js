@@ -39,6 +39,10 @@ function register() {
     });
 
   ipcMain.handle('panel:openwa', () => openwa.openWaSetup());
+
+  // "Deseja que eu leia?": the button on the bubble (floating window) or the "sim" heard by the microphone (panel window)
+  ipcMain.on('widget:read-offer', (_e, yes) => { require('./read-service').answer(yes === true); });
+  ipcMain.handle('panel:read-offer', (_e, yes) => require('./read-service').answer(yes === true));
 }
 
 Object.assign(module.exports, { register });

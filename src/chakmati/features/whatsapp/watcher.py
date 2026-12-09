@@ -72,4 +72,5 @@ class WhatsAppWatcher:
                         else f"Você recebeu {delta} novas mensagens de {c.name}")
             masked = ("Você recebeu uma nova mensagem no WhatsApp" if delta == 1
                       else f"Você recebeu {delta} novas mensagens no WhatsApp")
-            self._board.add("whatsapp", text, masked, c.id)
+            offer = {} if c.is_group else {"chat": c.id, "count": delta}   # one person: the app can offer to read it
+            self._board.add("whatsapp", text, masked, c.id, **offer)
