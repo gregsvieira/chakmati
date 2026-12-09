@@ -74,13 +74,36 @@
     } catch { /* no sound is not a problem */ }
   }
 
-  // Only when the speech that just ended leaves the assistant waiting for a command (not after an ordinary answer).
+  const engineAwake = () => !!(P.state && P.state.overview && P.state.overview.awake);
+  const waitingForWords = () => engineAwake() || awaitingSetting() || P.awaitingRead();
+
+  // He is listening for an answer, in his own words. Called by the engine (a wake phrase) he already said "Fala paizão!", so there only the chime;
+  // for a question he asked himself ("Deseja que eu leia?") he says one of the same phrases. Without voice, the chime.
+  let lastAnnounceAt = 0;
+  let announcedInARow = 0;
+  function announce(text) {
+    if (!window.ListenPhrases.mayAnnounce({ lastAt: lastAnnounceAt, now: Date.now(), inARow: announcedInARow })) return false;
+    lastAnnounceAt = Date.now();
+    announcedInARow += 1;
+    sayAloud(text);
+    return true;
+  }
+  function signalListening() {
+    if (!(P.state && P.state.settings.hear)) { chime(); return; }
+    const was = announcedInARow;
+    if (!announce(window.ListenPhrases.listeningPhrase(P.state.settings.pronouns))) chime();
+    announcedInARow = was;   // "I am listening" does not count as not having understood
+  }
   function chimeIfWaiting() {
-    if (P.state && P.state.settings.talk && ((P.state.overview && P.state.overview.awake) || awaitingSetting() || P.awaitingRead())) chime();
+    if (!(P.state && P.state.settings.talk)) return;
+    if (engineAwake()) chime();
+    else if (awaitingSetting() || P.awaitingRead()) signalListening();
   }
 
+  // Said while the previous one is still being transcribed ("Ôh, Xácmáti" and then the command at once): kept, newest last, two at most.
+  const waitingUtterances = [];
   async function handleUtterance(chunks, rate) {
-    if (transcribing) return;
+    if (transcribing) { waitingUtterances.push({ chunks, rate, at: Date.now() }); if (waitingUtterances.length > 2) waitingUtterances.shift(); return; }
     transcribing = true;
     try {
       diag.sent += 1;
@@ -92,11 +115,18 @@
         return;
       }
       const text = (res.text || '').trim();
-      if (!window.ListenPolicy.shouldAct({ text, wake: res.wake, awake: res.awake || awaitingSetting() || P.awaitingRead() })) return;
+      const waiting = !!res.awake || awaitingSetting() || P.awaitingRead();
+      if (!window.ListenPolicy.shouldAct({ text, wake: res.wake, awake: waiting })) {
+        if (waiting) announce(window.ListenPhrases.notHeardPhrase(P.state && P.state.settings.pronouns));   // he was waiting and heard nothing he can use: say so
+        return;
+      }
+      announcedInARow = 0;
       if (P.state && P.state.busy) { queued = { text, at: Date.now() }; return; } // still answering the last one: do this next
       P.submit(text, { voice: true });
     } finally {
       transcribing = false;
+      const next = waitingUtterances.shift();
+      if (next && Date.now() - next.at < 25000) handleUtterance(next.chunks, next.rate);   // an older one is no longer a command
     }
   }
 
@@ -160,6 +190,7 @@
       micButton.style.setProperty('--level', String(Math.min(rms * 6, 0.6)));
       diag.frames += 1; diag.peak = Math.max(diag.peak, rms); diag.floor = detector.floor || 0;
       if (isMuted()) { diag.muted += 1; utterance = null; preRoll.length = 0; if (speechInProgress) { speechInProgress = false; updateHint(); } return; }
+      detector.minSpeechMs = waitingForWords() ? 200 : 400;
       const event = detector.push(rms, (data.length / ctx.sampleRate) * 1000);
       if (utterance) utterance.push(data);
       if (event === 'start') diag.starts += 1;

@@ -122,3 +122,14 @@ test('the microphone watchdog: a lost "stopped speaking" of the floating window 
   assert.match(src, /if \(P\.otherSpeaking && Date\.now\(\) - otherSince > 90000\) \{ P\.otherSpeaking = false;/);
   assert.match(src, /otherSince = on \? Date\.now\(\) : 0/);
 });
+
+test('ambient: the shortest speech that counts can be lowered, so a short "sim" is not thrown away as a blip', () => {
+  const run2 = (a, level, ms) => { const out = []; for (let t = 0; t < ms; t += 80) { const e = a.push(level, 80); if (e) out.push(e); } return out; };
+  const a = createAmbient({ minSpeechMs: 400 });
+  run2(a, 0.001, 400);
+  assert.deepEqual(run2(a, 0.05, 280).concat(run2(a, 0.001, 1100)), ['start', 'drop']);   // 280 ms of speech at the usual bar: a blip
+  const b = createAmbient({ minSpeechMs: 400 });
+  b.minSpeechMs = 200;
+  run2(b, 0.001, 400);
+  assert.deepEqual(run2(b, 0.05, 280).concat(run2(b, 0.001, 1100)), ['start', 'end']);    // the same sound while an answer is expected: it is sent
+});
