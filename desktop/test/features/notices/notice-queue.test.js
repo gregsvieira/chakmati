@@ -67,3 +67,10 @@ test('a notice with the key of the one on screen replaces it right away', () => 
   assert.equal(q.push(n(2, 'duas mensagens', { key: 'maria' })).show.id, 2);
   assert.equal(q.done().show, null);
 });
+
+test('the bubble waits for the voice to finish instead of cutting it', () => {
+  const { holdForSpeech } = require('../../../src/features/notices/queue');
+  assert.equal(holdForSpeech({ speaking: true, startedAt: 1000, now: 12000 }), true);   // still talking after the bubble time: wait
+  assert.equal(holdForSpeech({ speaking: false, startedAt: 1000, now: 12000 }), false); // finished: the bubble goes
+  assert.equal(holdForSpeech({ speaking: true, startedAt: 1000, now: 1000 + 121000 }), false); // a voice that never says it ended cannot hold it for ever
+});

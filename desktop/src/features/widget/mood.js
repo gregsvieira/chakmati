@@ -2,7 +2,7 @@
 // The robot's face, the bell behind its head, the speech bubble and the queue of notices.
 const { bellState, moodWithBell, countsAsNotice } = require('./bell');
 const { describe } = require('./describe');
-const { present, bubbleDuration } = require('../notices').queue;
+const { present, bubbleDuration, holdForSpeech } = require('../notices').queue;
 const ctx = require('../../shared/context');
 const { sendTo } = require('../../shared/util');
 const panelWindow = require('../panel').window;
@@ -81,7 +81,12 @@ function showBubble(notice) {
   sendTo(ctx.widgetWin, 'widget:bubble', { text, kind: notice.kind, id: notice.id });
   refreshMood();
   clearTimeout(ctx.bubbleTimer);
-  ctx.bubbleTimer = setTimeout(nextBubble, bubbleDuration(text));
+  const startedAt = Date.now();
+  const endOfBubbleTime = () => {
+    if (holdForSpeech({ speaking: ctx.state.widgetSpeaking, startedAt, now: Date.now() })) { ctx.bubbleTimer = setTimeout(endOfBubbleTime, 400); return; }
+    nextBubble();
+  };
+  ctx.bubbleTimer = setTimeout(endOfBubbleTime, bubbleDuration(text));
 }
 
 function hideBubble() {
