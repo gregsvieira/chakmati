@@ -60,3 +60,22 @@ test('the plan shown before a job is not read aloud, only the answer', () => {
   const text = 'Plano:\n1. Procurar a pasta «provas» em ~/Documents/Chakmati: achei 20 arquivos.\n2. Verificar como ler cada prova.\n3. Montar a planilha.\n\nLi 20 provas. Acertaram tudo: Ana.';
   assert.equal(speakable(text), 'Li 20 provas. Acertaram tudo: Ana.');
 });
+
+test('a phone number is not read digit by digit: it is said as an unknown number', () => {
+  assert.equal(speakable('Você recebeu uma nova mensagem de +55 51 99999-9999'), 'Você recebeu uma nova mensagem de um número desconhecido');
+  assert.equal(speakable('Você recebeu 2 novas mensagens de (51) 99999-9999.'), 'Você recebeu 2 novas mensagens de um número desconhecido.');
+  assert.equal(speakable('Nova mensagem de 5551999999999'), 'Nova mensagem de um número desconhecido');
+  assert.equal(speakable('Nova mensagem de +55 51 3333-4444 hoje'), 'Nova mensagem de um número desconhecido hoje');
+});
+
+test('dates, money, ids and years are still read as they are', () => {
+  assert.equal(speakable('Hoje é 29/11/2026.'), 'Hoje é 29/11/2026.');
+  assert.equal(speakable('Custa R$ 1.234.567,89 no total'), 'Custa R$ 1.234.567,89 no total');
+  assert.equal(speakable('CPF 123.456.789-09 confirmado'), 'CPF 123.456.789-09 confirmado');
+  assert.equal(speakable('Entre 2024 e 2026 foram 12 versões'), 'Entre 2024 e 2026 foram 12 versões');
+  assert.equal(speakable('Ligue às 15:04 para o 190'), 'Ligue às 15:04 para o 190');
+});
+
+test('a name next to a number keeps the name', () => {
+  assert.equal(speakable('Mensagem de Mãe e de +55 51 99999-9999'), 'Mensagem de Mãe e de um número desconhecido');
+});

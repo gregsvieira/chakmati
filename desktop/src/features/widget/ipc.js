@@ -13,7 +13,7 @@ const trayMenu = require('../tray').menu;
 
 function register() {
     // The floating widget reads notices aloud; tell the panel's microphone so it does not hear (and transcribe) them.
-    ipcMain.on('widget:speaking', (_e, on) => sendTo(ctx.panelWin, 'panel:other-speaking', on === true));
+    ipcMain.on('widget:speaking', (_e, on) => { ctx.state.widgetSpeaking = on === true; sendTo(ctx.panelWin, 'panel:other-speaking', on === true); });
 
   ipcMain.on('widget:ready', () => { widgetWindow.applyLayout(); widgetMood.refreshMood(); sendTo(ctx.widgetWin, 'widget:still', ctx.settings.still); voiceService.sendVoice(); ctx.listeningShown = null; widgetMood.syncListening(); ctx.bellShown = ''; widgetMood.syncBell(); });
 

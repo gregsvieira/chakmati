@@ -12,6 +12,13 @@ function bubbleDuration(text) {
   return Math.min(10000, Math.max(4000, 3000 + text.length * 45));
 }
 
+// The bubble time is for reading; the voice may take longer (a long text, a name, a number). While it is still talking the bubble
+// stays, because hiding the bubble stops the voice in the middle of a word. A voice that never reports its end cannot hold it for ever.
+const HOLD_MAX_MS = 120000;
+function holdForSpeech({ speaking, startedAt, now }) {
+  return speaking === true && now - startedAt < HOLD_MAX_MS;
+}
+
 class NoticeQueue {
   constructor({ maxWaiting = 5 } = {}) {
     this.maxWaiting = maxWaiting;
@@ -54,4 +61,4 @@ class NoticeQueue {
   }
 }
 
-module.exports = { NoticeQueue, present, bubbleDuration, URGENT };
+module.exports = { NoticeQueue, present, bubbleDuration, holdForSpeech, URGENT };
