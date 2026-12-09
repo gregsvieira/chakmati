@@ -159,7 +159,7 @@ async function startEngine() {
   const logFile = path.join(app.getPath('userData'), 'engine.log');
   const log = fs.openSync(logFile, 'a');
   ctx.engineProcess = spawn(launch.command, launch.args, {
-    cwd: launch.cwd, stdio: ['ignore', log, log], windowsHide: true, env: { ...process.env, PATH: toolPath(), ...launch.env, ...env },
+    cwd: launch.cwd, stdio: ['ignore', log, log], windowsHide: true, env: { ...process.env, PATH: toolPath(), ...launch.env, ...env, CHAKMATI_PARENT_PID: String(process.pid) },
   });
   fs.closeSync(log);
   ctx.engineProcess.on('error', () => { ctx.engineProcess = null; });
