@@ -473,3 +473,65 @@ async def test_the_names_and_the_scan_run_together_and_both_are_listed(monkeypat
     monkeypatch.setattr(connect, "scan", fake_scan)
     found = await connect.discover(None, hosts=["192.168.0.7", "192.168.0.8"])
     assert [f["url"] for f in found] == ["http://homeassistant.local:8123", "http://192.168.0.7:8123"]    # the usual name first
+
+
+# ----------------------------------------------------------------------------- a revoked access is asked once, not every few seconds
+async def test_a_revoked_access_is_asked_about_once_and_not_again_until_the_person_reconnects(tmp_path):
+    auth = make_auth(tmp_path, Clock(1000.0))
+    auth.save(HA, "OLD", "REFRESH", 10, ENGINE)
+    calls: list = []
+    http = token_server(calls, [(400, {"error": "invalid_grant"})])
+    for _ in range(5):
+        with pytest.raises(HomeError, match="conecte de novo"):
+            await auth.bearer(http)
+    assert len(calls) == 1                       # Home Assistant counts every wrong attempt, and bans the address after enough of them
+    assert auth.needs_reconnect
+
+
+async def test_connecting_again_clears_the_refusal(tmp_path):
+    auth = make_auth(tmp_path, Clock(1000.0))
+    auth.save(HA, "OLD", "REFRESH", 10, ENGINE)
+    with pytest.raises(HomeError):
+        await auth.bearer(token_server([], [(401, {"error": "invalid_grant"})]))
+    auth.save(HA, "NEW", "REFRESH2", 1800, ENGINE)               # the connect flow wrote another access
+    assert not auth.needs_reconnect and await auth.bearer(httpx.AsyncClient()) == "NEW"
+
+
+async def test_a_hiccup_of_home_assistant_is_not_a_revoked_access(tmp_path):
+    auth = make_auth(tmp_path, Clock(1000.0))
+    auth.save(HA, "OLD", "REFRESH", 10, ENGINE)
+    calls: list = []
+    http = token_server(calls, [(503, {}), (200, {"access_token": "FRESH", "expires_in": 1800})])
+    with pytest.raises(HomeError):
+        await auth.bearer(http)
+    assert not auth.needs_reconnect
+    assert await auth.bearer(http) == "FRESH" and len(calls) == 2   # it asked again, and it worked
+
+
+async def test_nothing_connected_does_not_need_a_reconnection(tmp_path):
+    assert not make_auth(tmp_path).needs_reconnect
+
+
+async def test_the_status_says_when_the_person_must_connect_again_and_stops_asking_home_assistant(tmp_path):
+    auth = make_auth(tmp_path, Clock(1000.0))
+    auth.save(HA, "OLD", "REFRESH", 10, ENGINE)
+    asked: list = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return httpx.Response(400, json={"error": "invalid_grant"})
+
+    link = HomeLink(auth, HomeAssistantClient(auth=auth, transport=httpx.MockTransport(handler)), httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    first = await link.status()
+    assert first["connected"] is False and first["needs_reconnect"] is True and "conecte de novo" in first["error"]
+    for _ in range(4):
+        await link.status()                      # the panel asks every few seconds: Home Assistant is not bothered again
+    assert asked.count("/auth/token") == 1
+    auth.save(HA, "NEW", "REFRESH2", 1800, ENGINE)
+    assert (await link.status()).get("needs_reconnect") is False
+
+
+async def test_a_house_that_was_never_connected_does_not_ask_for_a_reconnection(tmp_path):
+    link = HomeLink(make_auth(tmp_path), HomeAssistantClient(auth=make_auth(tmp_path)), httpx.AsyncClient())
+    info = await link.status()
+    assert info["connected"] is False and info["needs_reconnect"] is False

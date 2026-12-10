@@ -70,13 +70,14 @@ class HomeLink:
 
     async def status(self) -> dict:
         """Connected or not, and the music players it can see; never raises (a problem is a sentence for the person)."""
-        info: dict = {"configured": self.auth.configured, "connected": False, "url": self.auth.base_url, "pending": self.connector.pending, "players": [], "alexa_help": ALEXA_HELP}
+        info: dict = {"configured": self.auth.configured, "connected": False, "needs_reconnect": self.auth.needs_reconnect, "url": self.auth.base_url, "pending": self.connector.pending, "players": [], "alexa_help": ALEXA_HELP}
         if not self.auth.configured:
             return info
         try:
             entities = await self.client.entities()
         except HomeError as exc:
             info["error"] = str(exc)
+            info["needs_reconnect"] = self.auth.needs_reconnect   # the refusal may have just been learned by that very request
             return info
         info["connected"] = True
         info["players"] = [{"name": e.name, "state": e.state} for e in entities if e.domain == "media_player"][:20]

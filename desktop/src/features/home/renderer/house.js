@@ -41,6 +41,8 @@
   let timer = null;
 
   const connected = () => !!(P.state && P.state.overview && P.state.overview.home && P.state.overview.home.connected);
+  // connected once, and now Home Assistant refuses the stored access: the section stays, with the way to connect again, instead of vanishing
+  const needsReconnect = () => { const h = (P.state && P.state.overview && P.state.overview.home) || {}; return !!(h.configured && !h.connected && h.needs_reconnect); };
   const onScreen = () => connected() && !document.hidden && P.state.panelOpen !== false && !$('house').hidden && !$('house').dataset.collapsed;
   const word = { playing: 'tocando', paused: 'pausado', idle: 'parado', unavailable: 'sem informação agora', standby: 'em espera' };
 
@@ -124,6 +126,7 @@
   function hint() {
     const e = $('hint-house');
     if (!e) return;
+    if (!connected() && needsReconnect()) { e.textContent = 'desconectada'; return; }
     const list = players.length ? players : ((P.state && P.state.overview && P.state.overview.home && P.state.overview.home.players) || []);
     const playing = list.filter((x) => x.state === 'playing');
     e.textContent = playing.length ? (playing[0].title ? `tocando: ${playing[0].title}` : `${playing[0].name} tocando`) : list.length ? plural(list.length, 'aparelho', 'aparelhos') : 'nenhum aparelho';
@@ -131,13 +134,17 @@
 
   function renderHouse() {
     const on = connected();
-    $('house').hidden = !on;
-    if (!on) { players = []; return; }
+    const lost = !on && needsReconnect();
+    $('house').hidden = !(on || lost);
+    $('house-reconnect').hidden = !lost;
+    for (const id of ['house-empty', 'house-list', 'house-note']) if (lost) $(id).hidden = true; else if (id === 'house-list') $(id).hidden = false;
+    if (!on) { players = []; if (lost) hint(); return; }
     hint();
     if (!players.length) refresh();
   }
 
   P.inits.push(function () {
+    $('house-reconnect-btn').addEventListener('click', () => $('home-open').click());   // the same way as the button in Ajustes
     // while it is on screen and open, the speakers are read now and then: the song changes by itself
     timer = setInterval(() => { if (onScreen()) refresh(); }, 6000);
     $('house').querySelector('h2').addEventListener('click', () => setTimeout(() => { if (onScreen()) refresh(); }, 50));

@@ -18,6 +18,7 @@ from chakmati.features.home.models import HomeError
 
 NOT_CONNECTED = "o Home Assistant ainda não está conectado: conecte em Ajustes > Integrações"
 RENEW_BEFORE_SECONDS = 60.0
+RECONNECT = "o acesso ao Home Assistant expirou ou foi cancelado: conecte de novo em Ajustes > Integrações"
 
 
 class HomeAuth:
@@ -27,6 +28,7 @@ class HomeAuth:
         self._legacy_url = legacy_url.rstrip("/")
         self._clock = clock
         self._lock = asyncio.Lock()
+        self._refused: str | None = None   # the refresh token Home Assistant rejected: it is not asked about again until the person connects anew
 
     # --- what is stored ------------------------------------------------------------------------------------------------------------
     def _oauth(self) -> dict | None:
@@ -46,6 +48,12 @@ class HomeAuth:
     @property
     def configured(self) -> bool:
         return self._oauth() is not None or self._legacy() is not None
+
+    @property
+    def needs_reconnect(self) -> bool:
+        """True when Home Assistant refused the stored access for good (revoked, or Home Assistant was reinstalled): only connecting again fixes it."""
+        creds = self._oauth()
+        return creds is not None and creds.get("refresh_token") == self._refused
 
     @property
     def oauth(self) -> bool:
@@ -82,6 +90,8 @@ class HomeAuth:
                 return legacy["token"]
             if not force_renew and self._clock() < float(creds.get("expires_at", 0)) - RENEW_BEFORE_SECONDS and creds.get("access_token"):
                 return creds["access_token"]
+            if creds.get("refresh_token") == self._refused:   # already refused: asking again only adds a wrong attempt to Home Assistant's count
+                raise HomeError(RECONNECT)
             return await self._renew(http, creds)
 
     async def _renew(self, http: httpx.AsyncClient, creds: dict) -> str:
@@ -90,8 +100,11 @@ class HomeAuth:
                 "grant_type": "refresh_token", "refresh_token": creds["refresh_token"], "client_id": creds.get("client_id", "")})
         except httpx.HTTPError as exc:
             raise HomeError(f"Home Assistant inacessível em {creds['url']}: {exc}") from exc
+        if response.status_code in (400, 401, 403):   # a refusal of the access itself; a 5xx is a hiccup and is tried again
+            self._refused = creds["refresh_token"]
+            raise HomeError(RECONNECT)
         if response.status_code >= 400:
-            raise HomeError("o acesso ao Home Assistant expirou ou foi cancelado: conecte de novo em Ajustes > Integrações")
+            raise HomeError(f"o Home Assistant não respondeu como esperado ({response.status_code}): tente de novo em instantes")
         data = response.json()
         token = str(data.get("access_token") or "")
         if not token:
