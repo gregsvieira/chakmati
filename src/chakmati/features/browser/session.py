@@ -69,7 +69,7 @@ _SNAPSHOT_JS = """
     cands.push({ el, rank, order: cands.length, tag: found.tagName.toLowerCase(), type: found.getAttribute('type') || '', label, overlay, cls: String((el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className) || '').slice(0, 80) });
   }
   cands.sort((x, y) => x.rank - y.rank || x.order - y.order);
-  const out = cands.slice(0, max).map((c, i) => { c.el.setAttribute('data-ck', String(i + 1)); return { id: i + 1, tag: c.tag, type: c.type, label: c.label, overlay: c.overlay, cls: c.cls }; });
+  const out = cands.slice(0, max).map((c, i) => { c.el.setAttribute('data-ck', String(i + 1)); return { id: i + 1, tag: c.tag, type: c.type, label: c.label, overlay: c.overlay, cls: c.cls, empty: ('value' in c.el && c.tag !== 'button') ? !c.el.value : null }; });
   return { elements: out, text: (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').trim() };
 }
 """.replace("__SECRET__", json.dumps(SECRET_SELECTOR))
