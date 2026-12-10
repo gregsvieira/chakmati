@@ -66,10 +66,10 @@ _SNAPSHOT_JS = """
     const own = found.labels && found.labels[0] ? found.labels[0].innerText : '';
     const secretBox = el.matches(SECRET) || found.matches(SECRET);   // a password, or a field a secret was typed into (the eye turns it into text): its value is never read
     const label = (el.getAttribute('aria-label') || el.innerText || (secretBox ? '' : el.value) || own || (found.type === 'checkbox' || found.type === 'radio' ? (el.innerText || (found.parentElement ? found.parentElement.innerText : '')) : '') || el.placeholder || el.getAttribute('title') || el.getAttribute('name') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
-    cands.push({ el, rank, order: cands.length, tag: found.tagName.toLowerCase(), type: found.getAttribute('type') || '', label, overlay, cls: String((el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className) || '').slice(0, 80) });
+    cands.push({ el, rank, order: cands.length, tag: found.tagName.toLowerCase(), type: found.getAttribute('type') || '', label, secret: secretBox, overlay, cls: String((el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className) || '').slice(0, 80) });
   }
   cands.sort((x, y) => x.rank - y.rank || x.order - y.order);
-  const out = cands.slice(0, max).map((c, i) => { c.el.setAttribute('data-ck', String(i + 1)); return { id: i + 1, tag: c.tag, type: c.type, label: c.label, overlay: c.overlay, cls: c.cls, empty: ('value' in c.el && c.tag !== 'button') ? !c.el.value : null }; });
+  const out = cands.slice(0, max).map((c, i) => { c.el.setAttribute('data-ck', String(i + 1)); return { id: i + 1, tag: c.tag, type: c.type, label: c.label, secret: c.secret, overlay: c.overlay, cls: c.cls, empty: ('value' in c.el && c.tag !== 'button') ? !c.el.value : null }; });
   return { elements: out, text: (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').trim() };
 }
 """.replace("__SECRET__", json.dumps(SECRET_SELECTOR))

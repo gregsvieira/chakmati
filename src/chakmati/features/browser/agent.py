@@ -111,10 +111,15 @@ _PERSONAL = re.compile(r"usu[áa]rio|user(?:name)?|e-?mail|telefone|celular|phon
 _SEARCHBOX = re.compile(r"pesquis|search|buscar|busca", re.IGNORECASE)
 
 
+def is_secret_field(element: dict) -> bool:
+    """A password box: of type password, or any box the browser says holds a secret (the site may turn a password field into plain text with its "show" eye)."""
+    return element.get("type") == "password" or bool(element.get("secret"))
+
+
 def is_personal_field(element: dict) -> bool:
     """A field that asks for something only the person knows (a user name, a password, a phone, a code): never filled with what the model makes up."""
     label = str(element.get("label", ""))
-    if element.get("type") in {"password", "email", "tel"}:
+    if element.get("type") in {"password", "email", "tel"} or element.get("secret"):
         return True
     return bool(_PERSONAL.search(label)) and not _SEARCHBOX.search(label)
 
@@ -177,7 +182,7 @@ def code_field(snap: Snapshot) -> dict | None:
 def empty_personal_gate(snap: Snapshot) -> dict | None:
     """A form step that wants something only the person knows (phone, CPF, birth date, address, e-mail...): an EMPTY personal field and a button that sends it.
     Not a login (that has its own action) and not a search box. None on any other page."""
-    if any(e.get("type") == "password" for e in snap.elements):
+    if any(is_secret_field(e) for e in snap.elements):
         return None
     field = next((e for e in snap.elements if e.get("tag") in {"input", "textarea"} and e.get("type") in {"text", "tel", "email", "number", "date", ""}
                   and e.get("empty") is True and is_personal_field(e)), None)
@@ -447,7 +452,7 @@ class BrowserAgent:
                     history.append(f"(the page still asks for «{str(gate.get('label'))[:40]}», which is empty: if the task needs it, ask the user with ask and type it with from; "
                                    "never leave it blank or invent it. If the task does not need it, finish)")
                     continue
-                if action["action"] == "done" and login_tries and any(e.get("type") == "password" for e in snap.elements):
+                if action["action"] == "done" and login_tries and any(is_secret_field(e) for e in snap.elements):
                     # a login was sent and the page still asks for the password: it was not accepted, whatever the model says (many sites show no error at all)
                     verdict = await self._retry_login(job_id, session, answers, secrets)
                     if verdict is not None:
@@ -483,7 +488,7 @@ class BrowserAgent:
                     history.append(f"asked the user for '{key}': answered (the value is hidden from you; type it with \"from\":\"{key}\")")
                     continue
                 if action["action"] == "login":
-                    if login_tries and any(e.get("type") == "password" for e in snap.elements):
+                    if login_tries and any(is_secret_field(e) for e in snap.elements):
                         # the last login left the page asking for the password again: sending the same data once more only repeats it
                         verdict = await self._retry_login(job_id, session, answers, secrets)
                         if verdict is not None:
@@ -496,7 +501,7 @@ class BrowserAgent:
                         return
                     history.append(outcome)
                     snap = await self._frame(job_id, session, "Entrando")
-                    login_tries += any(e.get("type") == "password" for e in snap.elements)
+                    login_tries += any(is_secret_field(e) for e in snap.elements)
                     unsent = False
                     continue
                 repeats = repeats + 1 if action == last else 0
@@ -510,7 +515,7 @@ class BrowserAgent:
                         typed_on, typed_password = snap.url, False
                     self._check_submit(action, snap, typed_password)
                     await self._do(session, action, snap, answers, secrets, task)
-                    if action["action"] == "type" and any(e["id"] == int(action["id"]) and e.get("type") == "password" for e in snap.elements):
+                    if action["action"] == "type" and any(e["id"] == int(action["id"]) and is_secret_field(e) for e in snap.elements):
                         typed_password = True
                         unsent = not action.get("enter")
                     elif action["action"] == "click" or (action["action"] == "type" and action.get("enter")):
@@ -621,7 +626,7 @@ class BrowserAgent:
     async def _login(self, job_id: str, session: Session, snap: Snapshot, answers: dict, secrets: set) -> str:
         """The classic login form, done by code: the user is asked (name, then password), both are typed, the form is sent. The model only decides
         that this page is a login; it never sees what the person answered and cannot type it in the wrong field."""
-        password = next((e for e in snap.elements if e.get("type") == "password"), None)
+        password = next((e for e in snap.elements if is_secret_field(e)), None)
         if password is None:
             return "(login refused: there is no password field on this page)"
         # the user name is the personal field just before the password one on the page
@@ -667,7 +672,7 @@ class BrowserAgent:
         if action["action"] != "click" or typed_password:
             return
         element = next((e for e in snap.elements if e["id"] == int(action.get("id", -1))), None)
-        if element and _SUBMIT.search(str(element.get("label", ""))) and any(e.get("type") == "password" for e in snap.elements):
+        if element and _SUBMIT.search(str(element.get("label", ""))) and any(is_secret_field(e) for e in snap.elements):
             raise BrowserError("falta preencher a senha antes de entrar: pergunte ao usuário com ask e digite com from, depois clique")
 
     @staticmethod
@@ -688,8 +693,8 @@ class BrowserAgent:
                 return
             text = str(action.get("text", ""))[:500]
             check_typed(text, task)
-            if not text.strip() and is_personal_field(element):   # "" is inside every task: an empty entry must not pass as "the person's own words"
-                raise BrowserError("texto vazio: esse campo pede um dado pessoal, pergunte ao usuário com ask")
+            if not text.strip():   # "" is inside every task, and typing it only wipes the box (a filled one is labelled by its value, so it may not look personal)
+                raise BrowserError("texto vazio: não digite nada em branco; se faltar um dado pessoal, pergunte ao usuário com ask")
             if is_personal_field(element) and text.strip().lower() not in task.lower():
                 raise BrowserError("esse campo pede um dado pessoal que o usuário não informou: pergunte com ask, não invente")
             await session.type(ident, text, bool(action.get("enter", False)))
