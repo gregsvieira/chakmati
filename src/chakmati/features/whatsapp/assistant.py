@@ -45,6 +45,22 @@ Regras do resumo:
 - Mensagem marcada como [ptt], [audio], [image], [video], [sticker] ou [document] foi só enviada: diga que foi enviada e NUNCA o que ela contém.
 - Não repita a conversa linha a linha e não encha o resumo: no máximo a quantidade de frases pedida, e uma frase basta se a conversa for curta.""")
 
+NO_AUDIO = (
+    "Ainda não consigo enviar áudio por pedido, só mensagem de texto. "
+    "Se quiser, peça de novo sem a palavra áudio e eu envio o texto para aprovação."
+)
+
+# "manda um áudio pro João": the request (the part before the message itself) asks for a voice note. The message after a colon or a quote can say
+# "áudio" freely: that is just text.
+_AUDIO_REQUEST = re.compile(r"\b(audio|nota de voz|mensagem de voz|recado de voz|mensagem falada)\b")
+
+
+def asks_for_audio(text: str) -> bool:
+    head = re.split(r"[:\"\u201c]", text, maxsplit=1)[0]
+    plain = "".join(c for c in unicodedata.normalize("NFKD", head.lower()) if not unicodedata.combining(c))
+    return bool(_AUDIO_REQUEST.search(plain))
+
+
 HELP = (
     "Não entendi o pedido de WhatsApp. Exemplos: \"tenho mensagens novas?\", \"o que o João disse?\", "
     "\"resuma a conversa com a Maria\", \"manda pro João: chego em 10 min\"."
@@ -198,6 +214,8 @@ class WhatsAppAssistant:
         intent = parse_intent(reply)
         if intent.action == "other":
             return HELP
+        if intent.action == "send" and asks_for_audio(text):
+            return NO_AUDIO   # only text can be sent: a text that says "audio" is not what was asked
         try:
             status = await self._service.status()
             if not status.connected:
