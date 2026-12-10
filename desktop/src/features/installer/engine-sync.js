@@ -4,9 +4,9 @@ const { spawn } = require('node:child_process');
 const { syncCommand } = require('../engine').launch;
 
 function makeSync({ spawnFn = spawn, resourcesPath, dataDir, platform = process.platform, env = process.env }) {
-  return (extras, onProgress = () => {}) => new Promise((resolve, reject) => {
+  return (extras, onProgress = () => {}, { reinstall = false } = {}) => new Promise((resolve, reject) => {
     let cmd;
-    try { cmd = syncCommand({ resourcesPath, dataDir, platform, extras }); } catch (e) { reject(e); return; }
+    try { cmd = syncCommand({ resourcesPath, dataDir, platform, extras, reinstall }); } catch (e) { reject(e); return; }
     const child = spawnFn(cmd.command, cmd.args, { env: { ...env, ...cmd.env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let tail = '';
     const onData = (chunk) => {

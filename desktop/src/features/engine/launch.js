@@ -57,7 +57,7 @@ function engineLaunch({ packaged, dataDir, repoRoot, platform = process.platform
 }
 
 // Installs the engine as a copy (--no-editable) into the data folder with uv's own Python, so nothing depends on the app folder.
-function syncCommand({ resourcesPath, dataDir, platform = process.platform, extras = [] }) {
+function syncCommand({ resourcesPath, dataDir, platform = process.platform, extras = [], reinstall = false }) {
   for (const extra of extras) if (!EXTRA_NAMES.includes(extra)) throw new Error(`extra desconhecido: ${extra}`);
   const p = pathOf(platform);
   return {
@@ -65,6 +65,7 @@ function syncCommand({ resourcesPath, dataDir, platform = process.platform, extr
     args: [
       'sync', '--frozen', '--no-dev', '--no-editable', '--managed-python', '--python', '3.13',
       '--project', p.join(resourcesPath, 'engine'), ...extras.flatMap((e) => ['--extra', e]),
+      ...(reinstall ? ['--reinstall-package', 'chakmati'] : []),   // the engine's own code, so a newer copy really replaces the old one
     ],
     env: dataEnv({ dataDir, platform }),
   };
