@@ -15,7 +15,7 @@ MAX_QUERY = 100
 
 def music_request(query: str) -> str:
     """The sentence said to the Echo for a search: always "toque ...", never anything else, one line, short. HomeError when there is nothing to ask for."""
-    text = " ".join("".join(c for c in str(query) if c.isprintable()).split())[:MAX_QUERY].strip(" ,.;:!?")
+    text = " ".join("".join(c for c in str(query).replace(",", " ") if c.isprintable()).split())[:MAX_QUERY].strip(" ,.;:!?")   # a dictated "happy, nation" has commas the Echo does not need
     if not text:
         raise HomeError("diga o que tocar, por exemplo \"Raul Seixas\"")
     return f"toque {text}"

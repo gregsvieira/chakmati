@@ -42,6 +42,37 @@ def test_a_request_to_play_gives_what_to_play_and_where(text, expected):
     assert (query, device) == expected
 
 
+# --- the music service named in the request ("no Spotify") --------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("text,expected", [
+    ("toca Raul Seixas no Spotify", ("Raul Seixas no Spotify", None)),
+    ("Toca Raul Seixas no Spotify na Alexa", ("Raul Seixas no Spotify", None)),
+    ("Alexa, toca Anitta no Spotify", ("Anitta no Spotify", None)),
+    ("toca Raul Seixas na Alexa pelo Spotify", ("Raul Seixas no Spotify", None)),
+    ("toca Raul Seixas usando o Spotify", ("Raul Seixas no Spotify", None)),
+    ("coloca Djavan no Spotify na sala", ("Djavan no Spotify", "sala")),
+    ("toca Madonna no Deezer na cozinha", ("Madonna no Deezer", "cozinha")),
+    ("toca Raul Seixas no amazon music", ("Raul Seixas no Amazon Music", None)),
+    ("toca Beatles no Apple Music", ("Beatles no Apple Music", None)),
+])
+def test_the_music_service_named_stays_in_the_request_and_is_not_taken_for_the_device(text, expected):
+    query, device, _ = rules.play_by_rule(text)
+    assert (query, device) == expected
+
+
+def test_a_dictated_request_with_commas_after_the_verb_is_understood():
+    query, device, _ = rules.play_by_rule("Toca, happy, nation, no Spotify na Alexa.")
+    assert device is None and music_request(query) == "toque happy nation no Spotify"
+
+
+def test_asking_for_a_service_without_saying_what_to_play_is_left_to_the_other_rules():
+    assert rules.play_by_rule("toca música no Spotify") is None
+
+
+def test_the_service_is_said_to_the_echo_as_part_of_the_request():
+    assert music_request("Raul Seixas no Spotify") == "toque Raul Seixas no Spotify"
+    assert music_request("happy, nation") == "toque happy nation"
+
+
 @pytest.mark.parametrize("text", ["toca", "toca a música", "toca na Alexa", "pausa a música", "próxima música", "o que está tocando?", "liga a luz da sala", ""])
 def test_what_is_not_a_request_to_play_is_left_to_the_other_rules(text):
     assert rules.play_by_rule(text) is None
