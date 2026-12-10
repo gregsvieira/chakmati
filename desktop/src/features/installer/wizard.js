@@ -111,7 +111,7 @@ function openSetup({ ipcMain, webPreferences, settingsFile, engine = null, onClo
   ipcMain.handle('installer:run', async (_e, selected, profile, opts) => {
     const plan = planFor(selected, profile, opts);
     const result = await runPlan(plan, { approve, runners, onProgress: (p) => send('installer:progress', p) });
-    if (engine && result.status === 'done') writeSetupDone({ dataDir: engine.dataDir, extras: extrasFromSettings(result.settings) });
+    if (engine && result.status === 'done') writeSetupDone({ dataDir: engine.dataDir, extras: extrasFromSettings(result.settings), appVersion: app.getVersion() });
     return { ...result, after: plan.after };
   });
   ipcMain.handle('installer:ollama-page', async () => {

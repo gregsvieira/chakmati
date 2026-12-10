@@ -3,5 +3,7 @@
 // (Getters, so the parts that need each other at run time never meet half-loaded.)
 module.exports = {
   get firstRun() { return require('./first-run'); },
+  get upgrade() { return require('./upgrade'); },
+  get engineSync() { return require('./engine-sync'); },
   get openSetup() { return require('./wizard').openSetup; },
 };

@@ -4,7 +4,7 @@ const path = require('node:path');
 const { app, ipcMain, screen, globalShortcut } = require('electron');
 const { EngineClient } = require('../features/engine').client;
 const settingsLib = require('../features/settings').settings;
-const { openSetup } = require('../features/installer');
+const { openSetup, upgrade: engineUpgrade, engineSync } = require('../features/installer');
 const { needsSetup } = require('../features/installer').firstRun;
 const ctx = require('../shared/context');
 const { NoticeQueue } = require('../features/notices').queue;
@@ -54,7 +54,15 @@ if (!app.requestSingleInstanceLock()) {
     trayMenu.createTray();
     trayMenu.registerShortcuts();
     if (!ctx.settings.cloudProvider) engineService.ensureOllamaRunning();   // the model runs in Ollama: open it if it is installed and stopped (not awaited: the engine starts meanwhile)
-    if (!(await ctx.engine.health())) await engineService.startEngine();
+    if (!(await ctx.engine.health())) {
+      // After an update: bring the engine copy up to the version of the app before starting it (a failure is said, and the old engine is used)
+      await engineUpgrade.updateEngineIfNeeded({
+        packaged: app.isPackaged, dataDir: app.getPath('userData'), appVersion: app.getVersion(), engineUp: false,
+        sync: engineSync.makeSync({ resourcesPath: process.resourcesPath, dataDir: app.getPath('userData') }),
+        notify: (text) => require('../features/widget').mood.localNotice(text),
+      });
+      await engineService.startEngine();
+    }
     await voiceService.refreshVoiceStatus();
     if (ctx.settings.enhancedVoice && ctx.state.voice && !ctx.state.voice.installed) voiceService.downloadVoice(); // chosen (and approved) in the setup wizard; a failure turns it off again
     engineService.healthLoop();

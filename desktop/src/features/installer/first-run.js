@@ -15,12 +15,25 @@ function needsSetup({ packaged, dataDir, platform = process.platform, fs = nodeF
   return true;
 }
 
-function writeSetupDone({ dataDir, extras, fs = nodeFs }) {
+function writeSetupDone({ dataDir, extras, appVersion, fs = nodeFs }) {
   fs.mkdirSync(dataDir, { recursive: true });
   const file = markerPath(dataDir);
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ done: true, extras: [...extras] }, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify({ done: true, extras: [...extras], ...(appVersion ? { appVersion } : {}) }, null, 2));
   fs.renameSync(tmp, file); // atomic: a crash never leaves a half-written marker
 }
 
-module.exports = { needsSetup, writeSetupDone };
+// The marker as written, or null when there is none or it is unreadable.
+function readSetup({ dataDir, fs = nodeFs }) {
+  try { const marker = JSON.parse(fs.readFileSync(markerPath(dataDir), 'utf8')); return marker && typeof marker === 'object' ? marker : null; } catch { return null; }
+}
+
+// The engine is a COPY made by the setup wizard, once. A newer app brings newer engine code in its resources, but nothing copies it over the old one,
+// so after an update the app ran with the engine of the version that was installed first. This says when the copy is out of date: a finished
+// setup that was made by another version of the app (an install from before the version was recorded counts as another one).
+function needsEngineSync({ dataDir, appVersion, fs = nodeFs }) {
+  const marker = readSetup({ dataDir, fs });
+  return !!(marker && marker.done === true && appVersion && marker.appVersion !== appVersion);
+}
+
+module.exports = { needsSetup, writeSetupDone, readSetup, needsEngineSync };
