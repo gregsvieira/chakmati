@@ -179,6 +179,18 @@ def code_field(snap: Snapshot) -> dict | None:
     return next((e for e in snap.elements if e.get("tag") == "input" and e.get("type") in {"text", "tel", "number", ""} and _CODE_LABEL.search(str(e.get("label") or ""))), None)
 
 
+def empty_personal_gate(snap: Snapshot) -> dict | None:
+    """A form step that wants something only the person knows (phone, CPF, birth date, address, e-mail...): an EMPTY personal field and a button that sends it.
+    Not a login (that has its own action) and not a search box. None on any other page."""
+    if any(is_secret_field(e) for e in snap.elements):
+        return None
+    field = next((e for e in snap.elements if e.get("tag") in {"input", "textarea"} and e.get("type") in {"text", "tel", "email", "number", "date", ""}
+                  and e.get("empty") is True and is_personal_field(e)), None)
+    if field is None or not any(e.get("tag") != "input" and _CODE_SUBMIT.search(str(e.get("label", ""))) for e in snap.elements):
+        return None
+    return field
+
+
 _STOP = re.compile(r"^\W*(?:n[ãa]o|nao|parar?|pare|cancela\w*|chega|stop|no)\W*$", re.IGNORECASE)
 _YES = re.compile(r"^\W*(?:sim|s|ok|claro|pode|continua\w*|vai|bora|yes|y)\W*$", re.IGNORECASE)
 
@@ -391,6 +403,7 @@ class BrowserAgent:
             used, budget, extensions = 0, self._max_steps, 0   # steps taken, steps allowed so far, times the person let it go on
             login_tries = 0                                    # logins sent from this page that left it asking for the password again
             code_asks = 0                                      # times the person was asked for a verification code
+            nudged: set[str] = set()                           # pages where the model was reminded, once, that a personal field is still empty
             while True:
                 if used >= budget:
                     more = await self._more(job_id, session, used, extensions)
@@ -432,6 +445,13 @@ class BrowserAgent:
                 if action["action"] == "done" and code_page(snap):
                     yield "Não consegui concluir: o site ainda pede o código de verificação. Peça de novo quando tiver o código."
                     return
+                gate = empty_personal_gate(snap) if action["action"] == "done" else None
+                if gate is not None and snap.url not in nudged:
+                    # finishing in front of a form that waits for something only the person knows: back once, to ask (or to say why it is not needed)
+                    nudged.add(snap.url)
+                    history.append(f"(the page still asks for «{str(gate.get('label'))[:40]}», which is empty: if the task needs it, ask the user with ask and type it with from; "
+                                   "never leave it blank or invent it. If the task does not need it, finish)")
+                    continue
                 if action["action"] == "done" and login_tries and any(is_secret_field(e) for e in snap.elements):
                     # a login was sent and the page still asks for the password: it was not accepted, whatever the model says (many sites show no error at all)
                     verdict = await self._retry_login(job_id, session, answers, secrets)
