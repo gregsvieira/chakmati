@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Callable
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 
 from chakmati.shared.approvals import Action, ActionExpired, ActionNotPending, ApprovalService, RateLimited
 from chakmati.shared.http import ui_only
@@ -50,6 +51,18 @@ def router(approval_services: Callable[[], list[ApprovalService]]) -> APIRouter:
         except RateLimited as exc:
             raise HTTPException(status_code=429, detail=str(exc)) from None
         return action_json(action)
+
+    @router.get("/actions/{action_id}/preview", dependencies=[Depends(ui_only)])
+    async def preview_action(action_id: str):
+        """The voice note of a proposal (an automation that answers in audio, a voice note to send), to listen to before approving."""
+        for service in approval_services():
+            preview = getattr(service, "preview", None)
+            if preview is None or not service.owns(action_id):
+                continue
+            audio = preview(action_id)
+            if audio is not None:
+                return Response(audio, media_type="audio/ogg", headers={"Cache-Control": "no-store"})
+        raise HTTPException(status_code=404, detail="no recording for this action")
 
     @router.post("/actions/{action_id}/approve", dependencies=[Depends(ui_only)])
     async def approve_action(action_id: str):

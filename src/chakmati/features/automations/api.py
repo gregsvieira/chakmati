@@ -5,9 +5,8 @@ from collections.abc import Callable
 from contextlib import suppress
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import Response
 
-from chakmati.features.automations.audio import wav_to_ogg_opus_timed
+from chakmati.shared.voice.audio import wav_to_ogg_opus_timed
 from chakmati.features.automations.models import SpecError, describe, parse_spec
 from chakmati.features.automations.service import AutomationError, AutomationService
 from chakmati.shared.approvals_api import action_json
@@ -94,12 +93,5 @@ def router(automations: AutomationService | None, stt: SpeechToText | None, expe
             raise HTTPException(status_code=409, detail=str(exc)) from None
         expect_answer(60.0)
         return {**action_json(action), "transcript": text}
-
-    @router.get("/actions/{action_id}/preview", dependencies=[Depends(ui_only)])
-    async def preview_action(action_id: str):
-        audio = need_automations().preview(action_id)
-        if audio is None:
-            raise HTTPException(status_code=404, detail="no recording for this action")
-        return Response(audio, media_type="audio/ogg", headers={"Cache-Control": "no-store"})
 
     return router

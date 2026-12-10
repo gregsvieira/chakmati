@@ -8,6 +8,7 @@ Trust boundaries, in order of importance:
     cleaned and size-capped, and the summary is just text returned to the user: it never triggers an action.
 """
 
+import asyncio
 import json
 import re
 import time
@@ -31,6 +32,8 @@ Keys:
   "contact": the name of the person or group exactly as the user wrote it, or null
   "text": for "send", the message to send, exactly as the user wants it written (do not add, remove or reword
           anything); otherwise null
+  "voice": true when the user asks to send an AUDIO, a voice note or a voice message (then "text" holds only the words to say,
+           never the word "áudio"); otherwise false
   "count": how many messages the user asked for, or null
   "period": "today" or "yesterday" when the user limits the request to that day (e.g. "a conversa de hoje"), otherwise null
 If the user asks to reply or answer without saying what to write, use "other". Never invent a contact or a text."""
@@ -45,10 +48,11 @@ Regras do resumo:
 - Mensagem marcada como [ptt], [audio], [image], [video], [sticker] ou [document] foi só enviada: diga que foi enviada e NUNCA o que ela contém.
 - Não repita a conversa linha a linha e não encha o resumo: no máximo a quantidade de frases pedida, e uma frase basta se a conversa for curta.""")
 
-NO_AUDIO = (
-    "Ainda não consigo enviar áudio por pedido, só mensagem de texto. "
-    "Se quiser, peça de novo sem a palavra áudio e eu envio o texto para aprovação."
+NO_MEDIA = (
+    "O OpenWA instalado não consegue enviar áudio (falta a função de enviar arquivos). "
+    "Posso enviar só como texto: peça de novo sem a palavra áudio."
 )
+_AUDIO_TAIL = re.compile(r"\s*\(\s*[aá]udio\s*\)\s*$", re.IGNORECASE)   # the model sometimes writes the word at the end of the text
 
 # "manda um áudio pro João": the request (the part before the message itself) asks for a voice note. The message after a colon or a quote can say
 # "áudio" freely: that is just text.
@@ -86,6 +90,10 @@ class WhatsAppReader(Protocol):
 
     def propose_send(self, chat: Chat, text: str): ...
 
+    def propose_voice(self, chat: Chat, text: str): ...
+
+    async def media_supported(self) -> bool | None: ...
+
 
 @dataclass(frozen=True)
 class Intent:
@@ -94,6 +102,7 @@ class Intent:
     text: str | None = None
     count: int | None = None
     period: str | None = None   # "today" | "yesterday": only the messages of that day (summaries and reading)
+    voice: bool = False         # "send": as a voice note, with the Chakmati's voice
 
 
 def _text(value) -> str | None:
@@ -114,7 +123,7 @@ def parse_intent(reply: str) -> Intent:
     if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
         count = None
     period = data.get("period") if data.get("period") in _PERIODS else None
-    return Intent(data["action"], _text(data.get("contact")), _text(data.get("text")), count, period)
+    return Intent(data["action"], _text(data.get("contact")), _text(data.get("text")), count, period, data.get("voice") is True)
 
 
 def _norm(text: str) -> str:
@@ -214,8 +223,8 @@ class WhatsAppAssistant:
         intent = parse_intent(reply)
         if intent.action == "other":
             return HELP
-        if intent.action == "send" and asks_for_audio(text):
-            return NO_AUDIO   # only text can be sent: a text that says "audio" is not what was asked
+        if intent.action == "send" and (intent.voice or asks_for_audio(text)):
+            intent = replace(intent, voice=True, text=_AUDIO_TAIL.sub("", intent.text).strip() or None if intent.text else None)
         try:
             status = await self._service.status()
             if not status.connected:
@@ -317,6 +326,14 @@ class WhatsAppAssistant:
             chat, problem = await self._find(intent)
         if chat is None:
             return problem or HELP
+        if intent.voice:
+            if await self._service.media_supported() is False:
+                return NO_MEDIA
+            try:
+                action = await asyncio.to_thread(self._service.propose_voice, chat, intent.text)   # the voice is made now: it takes a moment
+            except ValueError as exc:
+                return str(exc)
+            return awaiting_approval(action.id, "enviado")
         try:
             action = self._service.propose_send(chat, intent.text)
         except ValueError as exc:

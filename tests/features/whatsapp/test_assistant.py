@@ -79,7 +79,8 @@ class FakeService:
 
     def __init__(self, chats=(MARIA, MARIA2, JOAO, FAMILIA), messages=(), connected=True):
         self._chats, self._messages, self.connected = list(chats), list(messages), connected
-        self.proposed, self.error = [], None
+        self.proposed, self.voiced, self.error = [], [], None
+        self.media, self.voice_error = True, None
 
     async def status(self):
         return Status(self.connected, "READY" if self.connected else "AUTHENTICATING")
@@ -95,6 +96,15 @@ class FakeService:
     def propose_send(self, chat, text):
         self.proposed.append((chat, text))
         return type("A", (), {"id": "act1", "summary": f"Enviar WhatsApp para {chat.label()}:\n{text}"})()
+
+    async def media_supported(self):
+        return self.media
+
+    def propose_voice(self, chat, text):
+        if self.voice_error:
+            raise ValueError(self.voice_error)
+        self.voiced.append((chat, text))
+        return type("A", (), {"id": "act2", "summary": f"Enviar áudio para {chat.label()}:\n{text}"})()
 
     def approve(self, *_):
         raise AssertionError("the assistant must never approve")
@@ -295,18 +305,52 @@ def test_the_intent_carries_a_period_only_when_it_is_one_we_know():
     assert parse_intent('{"action":"summarize","contact":"a"}').period is None
 
 
-# ----------------------------------------------------------------------------- "send an audio": only text can be sent, and it must not be sent as a text that says "audio"
+# ----------------------------------------------------------------------------- "send an audio": a voice note is proposed (the voice is made so it can be heard), never a text that says "audio"
 @pytest.mark.parametrize("request_text", [
     'envie um áudio ao João dizendo "chego em 10 min"',
     "manda um audio pro João: chego em 10 min",
-    "mande uma nota de voz para a Maria",
+    "mande uma nota de voz para o João",
     "envia uma mensagem de voz pro João",
 ])
-async def test_a_request_to_send_an_audio_is_refused_clearly_and_proposes_nothing(request_text):
-    a, _, svc = make('{"action":"send","contact":"joão","text":"chego em 10 min (audio)"}')
+async def test_a_request_to_send_an_audio_proposes_a_voice_note_not_a_text(request_text):
+    a, _, svc = make('{"action":"send","contact":"joão","text":"chego em 10 min"}')
     out = await a.handle(request_text)
-    assert svc.proposed == []                                   # no text with the word audio is proposed
-    assert "áudio" in out and "texto" in out and "Aguardando" not in out
+    assert svc.proposed == [] and svc.voiced == [(JOAO, "chego em 10 min")]
+    assert "act2" in out and "aprov" in out.lower()
+
+
+async def test_the_model_flagging_voice_is_enough_even_if_the_words_are_unusual():
+    a, _, svc = make('{"action":"send","contact":"joão","text":"chego em 10 min","voice":true}')
+    await a.handle("fala pro João que chego em 10 min, com a voz")
+    assert svc.voiced == [(JOAO, "chego em 10 min")] and svc.proposed == []
+
+
+async def test_the_word_audio_the_model_left_at_the_end_of_the_text_is_removed():
+    a, _, svc = make('{"action":"send","contact":"joão","text":"Chego em 10 min (audio)"}')
+    await a.handle("manda um áudio pro João: chego em 10 min")
+    assert svc.voiced == [(JOAO, "Chego em 10 min")]
+
+
+async def test_without_the_voice_installed_the_person_is_told_what_to_do():
+    a, _, svc = make('{"action":"send","contact":"joão","text":"oi"}')
+    svc.voice_error = "Para enviar áudio é preciso ligar e baixar a Voz melhorada em Ajustes."
+    out = await a.handle("manda um áudio pro João: oi")
+    assert "Voz melhorada" in out and svc.voiced == [] and svc.proposed == []
+
+
+async def test_an_openwa_that_cannot_send_files_is_said_before_anything_is_proposed():
+    a, _, svc = make('{"action":"send","contact":"joão","text":"oi"}')
+    svc.media = False
+    out = await a.handle("manda um áudio pro João: oi")
+    assert "OpenWA" in out and svc.voiced == [] and svc.proposed == []
+
+
+async def test_choosing_among_ambiguous_contacts_keeps_it_a_voice_note():
+    a, llm, svc = make('{"action":"send","contact":"maria","text":"oi"}')
+    out = await a.handle("manda um áudio pra Maria: oi")
+    assert svc.voiced == [] and "Maria Silva" in out and "Maria Souza" in out    # which one?
+    await a.handle("a primeira")
+    assert svc.voiced == [(MARIA, "oi")] and svc.proposed == [] and len(llm.calls) == 1
 
 
 @pytest.mark.parametrize("request_text", [
@@ -317,10 +361,10 @@ async def test_a_request_to_send_an_audio_is_refused_clearly_and_proposes_nothin
 async def test_the_word_audio_inside_the_message_is_just_text(request_text):
     a, _, svc = make('{"action":"send","contact":"joão","text":"ouve o áudio que eu te mandei"}')
     await a.handle(request_text)
-    assert len(svc.proposed) == 1
+    assert len(svc.proposed) == 1 and svc.voiced == []
 
 
 async def test_reading_about_an_audio_is_not_a_request_to_send_one():
     a, _, svc = make('{"action":"read","contact":"joão"}', FakeService(messages=msgs("oi")))
     out = await a.handle("o que o João disse no áudio?")
-    assert "oi" in out and svc.proposed == []
+    assert "oi" in out and svc.proposed == [] and svc.voiced == []
