@@ -56,6 +56,8 @@ def is_wake(text: str) -> bool:
     words = _plain(text).split()
     if words and words[0] in {"oh", "o", "ei", "oi", "e"}:
         words = words[1:]
+    if len(words) > 1 and words[0] == "fala" and len(words) <= 3 and _similar("".join(words[1:]).replace("z", "s"), "paisao") >= 0.95:   # the recogniser often writes it with s ("paisão")
+        return True   # "Fala, paizão": the only wake phrase that starts with "fala" ("fala comigo" or "fala, Chakmati" are not calls)
     if not words or len(words) > 3:
         return False
     if words[0] == "agente" or (len(words) > 1 and _similar(words[0], "agente") >= 0.8):
