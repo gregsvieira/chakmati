@@ -30,8 +30,6 @@ def standard_prompts(pronouns_id: str = "none") -> tuple[str, ...]:
 AWAKE_SECONDS = 20.0  # like a smart speaker: after the wake phrase it waits this long for ONE command, then goes back to sleep
 
 _NAME = "xacmati"
-# The words that only call him ("Ôh", "Ei", "Fala", "E aí", "Opa") before the name; alone they are not a wake phrase (nothing is left after them).
-_CALLERS = {"oh", "o", "ei", "oi", "e", "fala", "ai", "opa", "eae", "salve"}
 
 
 def _plain(text: str) -> str:
@@ -56,8 +54,10 @@ def is_wake(text: str) -> bool:
     alone. Only the whole message counts: "quem é o chakmati?" is a question, not a call. A speech recogniser may split or
     bend the words ("pai zão", "chá comatii", "Chacmate"), so the words are joined and compared by sound."""
     words = _plain(text).split()
-    while words and words[0] in _CALLERS:   # "Ôh, paizão", "Fala, paizão", "E aí, paizão"
+    if words and words[0] in {"oh", "o", "ei", "oi", "e"}:
         words = words[1:]
+    if len(words) > 1 and words[0] == "fala" and len(words) <= 3 and _similar("".join(words[1:]), "paizao") >= 0.9:
+        return True   # "Fala, paizão": the only wake phrase that starts with "fala" ("fala comigo" or "fala, Chakmati" are not calls)
     if not words or len(words) > 3:
         return False
     if words[0] == "agente" or (len(words) > 1 and _similar(words[0], "agente") >= 0.8):

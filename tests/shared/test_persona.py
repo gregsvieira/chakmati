@@ -12,7 +12,7 @@ from chakmati.features.whatsapp.assistant import SUMMARY_SYSTEM
     "Ôh, paizão", "oh paizao", "Ôh paizão.", "Oh, paizão.", "ô pai zão",
     "Agente Xácmáti", "agente chakmati", "Agente Chacmati", "agente shakmati", "agente cha comati",
     "chá comatii", "Oh, Chacmate",
-    "Fala paizão!", "fala paizão", "Fala, paizão", "fala paizao", "Fala pai zão", "Fala aí, paizão", "E aí paizão", "Opa, paizão", "Fala, Chakmati",
+    "Fala paizão!", "fala paizão", "Fala, paizão", "fala paizao", "Fala pai zão",
 ])
 def test_wake_phrases_get_one_of_the_short_listening_prompts(text):
     assert wake_reply(text) in LISTENING_PROMPTS
@@ -32,7 +32,7 @@ def test_the_prompt_is_chosen_by_the_given_chooser_and_varies_by_default():
     "", "olá", "quem é o chakmati?", "oi tudo bem", "paizão, que horas são?", "manda no whatsapp pra Maria: oi",
     "agente secreto", "o chakmati pode me ajudar com a agenda", "só como sinto circumflexo a gás chá comatii", "chato", "que horas são",
     "oi tudo bem comigo", "pai nosso",
-    "fala", "fala comigo", "fala paizão, que horas são?", "fala aí que horas são", "opa", "e aí", "fala mais baixo", "fala para a Maria que cheguei",
+    "fala", "fala comigo", "fala paizão, que horas são?", "fala mais baixo", "fala Chakmati", "fala aí paizão", "opa paizão fala",
 ])
 def test_everything_else_is_not_a_wake_phrase(text):
     assert wake_reply(text) is None
