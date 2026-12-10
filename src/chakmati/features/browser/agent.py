@@ -51,6 +51,7 @@ def start_url(task: str) -> str:
                 return url
     return DEFAULT_START
 MAX_REPEATS = 2
+MAX_EXTENSIONS = 3   # how many times the person may say "continue" after the steps run out
 # A site asking whether this is a robot. It is never solved here (no CAPTCHA solving, no tricks): the person is told instead.
 _HUMAN_CHECK = re.compile(r"bots use duckduckgo|confirm (?:this|that) .{0,40}human|verify (?:that )?you(?:'| a)re (?:a )?human|are you a robot|unusual traffic|captcha|n[ãa]o sou um rob[ôo]|tr[áa]fego incomum", re.IGNORECASE)
 MAX_CHECK_ASKS = 3
@@ -151,6 +152,17 @@ def parse_action(text: str) -> dict | None:
     except ValueError:
         return None
     return action if isinstance(action, dict) and isinstance(action.get("action"), str) else None
+
+
+_STOP = re.compile(r"^\W*(?:n[ãa]o|nao|parar?|pare|cancela\w*|chega|stop|no)\W*$", re.IGNORECASE)
+_YES = re.compile(r"^\W*(?:sim|s|ok|claro|pode|continua\w*|vai|bora|yes|y)\W*$", re.IGNORECASE)
+
+
+def _go_on(answer: str | None) -> str | None:
+    """What the person said to \"go on?\": None = stop, \"\" = go on as it was, otherwise their own words (a new goal), cut to a sentence or two."""
+    if answer is None or _STOP.match(answer):
+        return None
+    return "" if _YES.match(answer) else answer.strip()[:300]
 
 
 def describe(action: dict, secrets: frozenset = frozenset()) -> str:
@@ -351,7 +363,19 @@ class BrowserAgent:
             flagged = False                        # a page addressed the assistant: the person is told at the end
             typed_on, typed_password = "", False   # the page we are on, and whether its password field has been filled
             unsent, warned = False, False          # a password was typed and nothing was sent yet
-            for _ in range(self._max_steps):
+            used, budget, extensions = 0, self._max_steps, 0   # steps taken, steps allowed so far, times the person let it go on
+            login_tries = 0                                    # logins sent from this page that left it asking for the password again
+            while True:
+                if used >= budget:
+                    more = await self._more(job_id, session, used, extensions)
+                    if more is None:
+                        yield f"Parei depois de {used} passos sem concluir."
+                        return
+                    budget += self._max_steps
+                    extensions += 1
+                    task = f"{task}\nThe user then said: {more}" if more else task
+                    history.append("(the user asked to go on from here" + (": see their new words in the task)" if more else ")"))
+                used += 1
                 if needs_human(snap):
                     snap = await self._human_check(job_id, session, snap)
                     if snap is None or snap == DECLINED:
@@ -397,12 +421,20 @@ class BrowserAgent:
                     history.append(f"asked the user for '{key}': answered (the value is hidden from you; type it with \"from\":\"{key}\")")
                     continue
                 if action["action"] == "login":
+                    if login_tries and any(e.get("type") == "password" for e in snap.elements):
+                        # the last login left the page asking for the password again: sending the same data once more only repeats it
+                        verdict = await self._retry_login(job_id, session, answers, secrets)
+                        if verdict is not None:
+                            yield verdict
+                            return
+                        login_tries = 0
                     outcome = await self._login(job_id, session, snap, answers, secrets)
                     if isinstance(outcome, str) and outcome.startswith("STOP:"):
                         yield outcome[5:]
                         return
                     history.append(outcome)
                     snap = await self._frame(job_id, session, "Entrando")
+                    login_tries += any(e.get("type") == "password" for e in snap.elements)
                     unsent = False
                     continue
                 repeats = repeats + 1 if action == last else 0
@@ -430,7 +462,6 @@ class BrowserAgent:
                     note = f"{note} (não funcionou)"
                 snap = await self._frame(job_id, session, note)
                 snap = await self._clear(job_id, session, snap)
-            yield f"Parei depois de {self._max_steps} passos sem concluir."
         except BrowserError as exc:
             yield str(exc)
         except Exception as exc:  # the page died, the browser closed...: a sentence, not a stack message
@@ -438,6 +469,29 @@ class BrowserAgent:
             yield "Não consegui continuar: a página ou o navegador parou de responder. Tente de novo; se o site for muito protegido, ele pode não deixar um navegador automático entrar."
         finally:
             await session.close()
+
+    async def _more(self, job_id: str, session: Session, used: int, extensions: int) -> str | None:
+        """The steps ran out: asks whether to go on from this page. None = stop (no, no answer, nobody to ask, or too many times); \"\" = go on as it was;
+        anything else = go on with what the person just said as the new goal."""
+        if self._ask is None or extensions >= MAX_EXTENSIONS:
+            return None
+        await self._frame(job_id, session, "Esperando a sua resposta")
+        answer = await self._ask(job_id, "continuar", f"Não concluí em {used} passos. Quer que eu continue de onde parei? Responda sim, não, ou diga o que fazer agora.", False)
+        return _go_on(answer)
+
+    async def _retry_login(self, job_id: str, session: Session, answers: dict, secrets: set) -> str | None:
+        """The page still asks for the password after a login was sent. None = try again with new data (it is asked again); a string = what to tell the person."""
+        stop = "Parei: o site não aceitou o usuário e a senha. Confira os dados e peça de novo quando quiser."
+        if self._ask is None:
+            return stop
+        await self._frame(job_id, session, "O site não aceitou o login")
+        answer = await self._ask(job_id, "outro_login", "O site não aceitou o login: a página continua pedindo a senha. Quer informar outro usuário e senha? Responda sim ou não.", False)
+        if _go_on(answer) is None:
+            return stop
+        for key in [k for k in answers if k in secrets or k in ("usuario", "senha")]:   # what was refused is forgotten: the next login asks again
+            del answers[key]
+        secrets.clear()
+        return None
 
     async def _searched(self, task: str, fallback: str) -> tuple[str, str]:
         """(address to start at, the results as text for the model). The search itself is not done in the browser."""
