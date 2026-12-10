@@ -394,6 +394,15 @@ class BrowserAgent:
                     warned = True
                     history.append("(you typed the password but did not send the form: click the login button, or finish only after the page changes)")
                     continue
+                if action["action"] == "done" and login_tries and any(e.get("type") == "password" for e in snap.elements):
+                    # a login was sent and the page still asks for the password: it was not accepted, whatever the model says (many sites show no error at all)
+                    verdict = await self._retry_login(job_id, session, answers, secrets)
+                    if verdict is not None:
+                        yield verdict
+                        return
+                    login_tries = 0
+                    history.append("(the login was not accepted: the page still asks for the password; use the login action again)")
+                    continue
                 if action["action"] == "done":
                     answer = str(action.get("answer", "")).strip() or "Terminei, mas não encontrei uma resposta para dar."
                     if answers and (refusal := _FAILED.search(snap.text)):  # a login was tried and the page says it did not work: never report success
