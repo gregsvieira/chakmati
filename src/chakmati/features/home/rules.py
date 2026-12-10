@@ -60,7 +60,11 @@ def media_by_rule(text: str) -> tuple[str, str | None, float | None] | None:
     return action, _device(t), value
 
 
-_PLAY_VERB = re.compile(r"^\W*(?:(?:ei|oi|ol[áa])?\W*alexa\W+)?(?:toca|toque|tocar|coloca|coloque|p[õo]e|ponha|bota|quero\s+ouvir|quero\s+escutar|ouvir|escutar)\s+(?P<rest>.+?)\W*$", re.IGNORECASE)
+_PLAY_VERB = re.compile(r"^\W*(?:(?:ei|oi|ol[áa])?\W*alexa\W+)?(?:toca|toque|tocar|coloca|coloque|p[õo]e|ponha|bota|quero\s+ouvir|quero\s+escutar|ouvir|escutar)[\s,]+(?P<rest>.+?)\W*$", re.IGNORECASE)
+# The music services an Echo can be asked for by name. Without one the Echo plays on its default service (Amazon Music unless the person changed it in the Alexa app),
+# so a request that names one keeps it: "toque Raul Seixas no Spotify". It is not a device, and it is said to the Echo as part of the request.
+_SERVICES = {"spotify": "Spotify", "amazon music": "Amazon Music", "deezer": "Deezer", "apple music": "Apple Music"}
+_SERVICE = re.compile(r"[\s,]+(?:(?:n[oa]|pel[oa]|usando\s+(?:o|a)|com\s+(?:o|a)|via)\s+(?:app\s+(?:do|da)\s+)?)(?P<name>spotify|amazon\s+music|deezer|apple\s+music)\b", re.IGNORECASE)
 _GENERIC = {"musica", "a musica", "uma musica", "som", "o som", "algo", "alguma coisa", "alguma musica", "isso", "a", "uma"}
 
 
@@ -87,6 +91,11 @@ def play_by_rule(text: str) -> tuple[str, str | None, str] | None:
     if not m:
         return None
     rest = m.group("rest").strip()
+    service = None
+    named = _SERVICE.search(" " + rest)
+    if named:
+        service = _SERVICES[" ".join(named.group("name").lower().split())]
+        rest = " ".join((" " + rest)[: named.start()].split() + (" " + rest)[named.end():].split())
     full = " ".join(_strip_where(rest.split())).strip(" ,.;:!?")
     if not _plain(full) or _plain(full) in _GENERIC:
         return None
@@ -98,4 +107,6 @@ def play_by_rule(text: str) -> tuple[str, str | None, str] | None:
             if _plain(words[i - 1]) in _PREPOSITIONS:
                 query = " ".join(_strip_where(words[: i - 1])).strip(" ,.;:!?")   # "Legião Urbana no echo da sala": the "no echo" goes too
                 break
+    if service:
+        query, full = f"{query} no {service}", f"{full} no {service}"
     return query, device, full
