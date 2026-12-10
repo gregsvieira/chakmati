@@ -153,6 +153,8 @@ async function startEngine() {
   const launch = engineLaunch({ packaged: app.isPackaged, dataDir: app.getPath('userData'), repoRoot: projectRoot(), platform: process.platform });
   if (!launch || ctx.engineProcess) return false;
   const env = settingsLib.engineEnv(ctx.settings, { searxng: await searxngUp() });
+  // the speech model follows the computer (the better one where it runs well); an explicit CHAKMATI_STT_MODEL of whoever started the app wins
+  if (!process.env.CHAKMATI_STT_MODEL) env.CHAKMATI_STT_MODEL = require('../installer').speechModel() || 'base';
   if (ctx.settings.cloudProvider) env.CHAKMATI_CLOUD_API_KEY = cloudKeyStore().load();   // the key is read here, from the system's store, only to hand it to the engine
   if (ctx.engineProcess) return false;
   fs.mkdirSync(launch.cwd, { recursive: true });
