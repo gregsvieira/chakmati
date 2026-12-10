@@ -27,11 +27,15 @@ SECRET_SELECTOR = ", ".join([
     "input[type=password]", "[data-chk-secret]", "input[autocomplete=one-time-code]",
     "input[autocomplete*=password i]", "input[name*=pass i]", "input[id*=pass i]",
     "input[aria-label*=password i]", "input[aria-label*=senha i]", "input[placeholder*=password i]", "input[placeholder*=senha i]",
+    "input[aria-label*=contrase i]", "input[placeholder*=contrase i]", "input[name*=senha i]", "input[id*=senha i]", "input[name*=pwd i]", "input[id*=pwd i]",
 ])
+# Words that name a password in a label, a placeholder or an aria-label (the label of a floating-label field is a <label>, not an attribute).
+PASSWORD_WORDS = r"\b(?:senha|password|passwort|passcode|contrase[nñ]a|mot de passe|mdp|pwd)\b"
 
 _SNAPSHOT_JS = """
 (max) => {
   const SECRET = __SECRET__;
+  const PW_WORDS = new RegExp(__PW_WORDS__, 'i');
   document.querySelectorAll('[data-ck]').forEach((e) => e.removeAttribute('data-ck'));
   const cands = [];
   const sel = 'a[href],button,input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=textbox],[role=radio],[role=checkbox],[role=option],[role=tab],[contenteditable=true],label,[onclick],[tabindex]:not([tabindex="-1"])';
@@ -64,7 +68,13 @@ _SNAPSHOT_JS = """
     const chrome = !!el.closest('header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]');
     const rank = (inView ? (overlay ? 2 : chrome ? 1 : 0) : 3 + (chrome ? 1 : 0));   // banners on the screen still come before what is below: they have to be closable
     const own = found.labels && found.labels[0] ? found.labels[0].innerText : '';
-    const secretBox = el.matches(SECRET) || found.matches(SECRET);   // a password, or a field a secret was typed into (the eye turns it into text): its value is never read
+    // a password, or a field a secret was typed into (the eye turns it into text), or one that any site makes look like one: its value is never read.
+    // Beyond the markup: the words of its own label (a floating label is a <label>), and text boxes the CSS paints as dots (-webkit-text-security).
+    const textual = found.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=hidden]):not([type=file]),textarea');
+    const ownLabel = textual ? [found.getAttribute('aria-label'), found.placeholder, found.labels && found.labels[0] ? found.labels[0].innerText : ''].join(' ') : '';
+    const dots = textual && ((getComputedStyle(found).webkitTextSecurity || getComputedStyle(found).textSecurity || 'none') !== 'none');
+    const secretBox = el.matches(SECRET) || found.matches(SECRET) || (textual && (PW_WORDS.test(ownLabel) || dots));
+    if (secretBox && textual) found.setAttribute('data-chk-secret', '1');   // from now on every picture paints it over, whatever the page does to it
     const label = (el.getAttribute('aria-label') || el.innerText || (secretBox ? '' : el.value) || own || (found.type === 'checkbox' || found.type === 'radio' ? (el.innerText || (found.parentElement ? found.parentElement.innerText : '')) : '') || el.placeholder || el.getAttribute('title') || el.getAttribute('name') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
     cands.push({ el, rank, order: cands.length, tag: found.tagName.toLowerCase(), type: found.getAttribute('type') || '', label, secret: secretBox, overlay, cls: String((el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className) || '').slice(0, 80) });
   }
@@ -72,7 +82,7 @@ _SNAPSHOT_JS = """
   const out = cands.slice(0, max).map((c, i) => { c.el.setAttribute('data-ck', String(i + 1)); return { id: i + 1, tag: c.tag, type: c.type, label: c.label, secret: c.secret, overlay: c.overlay, cls: c.cls, empty: ('value' in c.el && c.tag !== 'button') ? !c.el.value : null }; });
   return { elements: out, text: (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').trim() };
 }
-""".replace("__SECRET__", json.dumps(SECRET_SELECTOR))
+""".replace("__SECRET__", json.dumps(SECRET_SELECTOR)).replace("__PW_WORDS__", json.dumps(PASSWORD_WORDS))
 
 
 @dataclass(frozen=True)

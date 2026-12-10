@@ -472,3 +472,48 @@ async def test_the_snapshot_marks_a_secret_box_even_when_the_page_shows_its_text
     assert by["user"]["secret"] is False
     secret = next(e for e in (await page.snapshot()).elements if e["tag"] == "input" and e["type"] == "text" and e["label"] != "user")
     assert secret["secret"] is True
+
+
+# --- any site, not only the one that showed the problem: a box is a secret by what it says and how it is drawn, not by one site's markup ------------
+OTHER_SITES = """<html><head><meta charset="utf-8"></head><body style="margin:0;background:#fff">
+<label for="a" style="position:absolute;left:20px;top:0">Digite sua senha</label>
+<input id="a" type="text" style="position:absolute;left:20px;top:20px;width:300px;height:40px;font-size:20px">
+<input id="b" type="text" aria-label="PIN" style="-webkit-text-security:disc;position:absolute;left:20px;top:80px;width:300px;height:40px;font-size:20px">
+<label for="c" style="position:absolute;left:20px;top:140px">Contraseña</label>
+<input id="c" type="text" style="position:absolute;left:20px;top:160px;width:300px;height:40px;font-size:20px">
+<input id="d" type="text" aria-label="Nome completo" style="position:absolute;left:20px;top:220px;width:300px;height:40px;font-size:20px">
+<label style="position:absolute;left:20px;top:280px"><input id="e" type="checkbox"> Mostrar senha</label>
+<input id="f" type="text" placeholder="Pesquisar" style="position:absolute;left:20px;top:320px;width:300px;height:40px;font-size:20px">
+<a href="#x" style="position:absolute;left:20px;top:380px">Esqueci minha senha</a>
+</body></html>"""
+
+
+@live
+async def test_a_box_is_a_secret_by_its_label_or_by_how_it_is_drawn_on_any_site(tmp_path):
+    s = PlaywrightSession(str(tmp_path / "profile7"), headless=True)
+    await s.start()
+    await s._page.route("https://example.test/**", lambda route: route.fulfill(body=OTHER_SITES, content_type="text/html"))
+    await s.goto("https://example.test/form")
+    for sel, text in (("#a", "AAAA1111"), ("#b", "BBBB2222"), ("#c", "CCCC3333"), ("#d", "Maria Souza"), ("#f", "ffff")):
+        await s._page.fill(sel, text)
+    elements = (await s.snapshot()).elements
+    marked = {e["label"]: e["secret"] for e in elements if e["tag"] == "input"}
+    assert marked["PIN"] is True                                  # dots drawn by the CSS
+    flags = {i: await s._page.get_attribute(i, "data-chk-secret") for i in ("#a", "#b", "#c", "#d", "#f")}
+    assert flags["#a"] == "1" and flags["#b"] == "1" and flags["#c"] == "1"      # the words of the label, in Portuguese and in Spanish
+    assert flags["#d"] is None and flags["#f"] is None            # a name and a search box are not
+    assert await s._page.get_attribute("#e", "data-chk-secret") is None          # "show password" is a checkbox, not a password
+    labels = json.dumps(elements)
+    for secret in ("AAAA1111", "BBBB2222", "CCCC3333"):
+        assert secret not in labels                               # and the model never reads what is in them
+    shot = await s.screenshot()
+    assert dark_share(shot, (22, 22, 318, 58)) > 0.9 and dark_share(shot, (22, 82, 318, 118)) > 0.9 and dark_share(shot, (22, 162, 318, 198)) > 0.9
+    assert dark_share(shot, (22, 222, 318, 258)) < 0.2            # the name stays readable
+    await s.close()
+
+
+def test_the_password_check_is_one_function_for_every_step():
+    import re
+    from pathlib import Path
+    source = Path(__import__("chakmati.features.browser.agent", fromlist=["x"]).__file__).read_text(encoding="utf-8")
+    assert not re.search(r'e\.get\("type"\) == "password"', source)   # no step decides by type alone
