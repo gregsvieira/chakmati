@@ -184,7 +184,8 @@ class HomeInstaller:
     # --- every time the Chakmati starts -----------------------------------------------------------------------------------------------
     async def ensure_up(self) -> None:
         """If the Chakmati installed the Home Assistant, it is switched on again when the Chakmati starts (the container itself restarts with Docker).
-        Quiet: nothing here is an error for the person, and nothing is installed or downloaded."""
+        Quiet: nothing here is an error for the person. Nothing is installed: a container the person removed stays removed. The only download is a newer image
+        of a Home Assistant that is already there and old (see `_refresh_image`)."""
         if not self.managed or not self._docker.installed():
             return
         try:
@@ -199,5 +200,40 @@ class HomeInstaller:
                 await self._docker.create()
             elif state == "stopped":
                 await self._docker.start()
+            if state != "none":
+                await self._refresh_image()
         except Exception:
             log.exception("could not switch the Home Assistant on")
+
+    async def _refresh_image(self) -> None:
+        """The image is "stable" but it only changes when pulled, so a Home Assistant made weeks ago keeps running old code (the Alexa integration of an old one
+        stopped working while a newer one fixed it). When the image here is older than STALE_IMAGE_DAYS it is pulled again (once a day at most, and a failed download is
+        simply tried again tomorrow); when the container runs something older than the image, it is made again over it. The settings live in the folder, not in the
+        container, so nothing is lost; the Home Assistant is off for a minute."""
+        d = self._docker
+        age = await d.image_age_days()
+        if age is not None and age >= dock.STALE_IMAGE_DAYS and self._check_due():
+            self._remember_check()
+            if not await d.pull(lambda line: None):
+                return
+        if not await d.runs_current_image():
+            log.info("Home Assistant: making the container again over the newer image")
+            await d.remove()
+            ok, _ = await d.create()
+            if not ok:
+                log.warning("Home Assistant: the container could not be made again over the newer image")
+
+    def _check_file(self) -> Path:
+        return self._file.with_name("home_image_check.txt")
+
+    def _check_due(self) -> bool:
+        try:
+            return time.time() - float(self._check_file().read_text(encoding="utf-8")) >= 86400
+        except (OSError, ValueError):
+            return True
+
+    def _remember_check(self) -> None:
+        try:
+            self._check_file().write_text(str(time.time()), encoding="utf-8")
+        except OSError:
+            pass
