@@ -89,6 +89,14 @@ _WHATSAPP = re.compile(
     r"|(?:manda|mande|envie|enviar|mandar)\s+(?:uma?\s+)?mensagem)\b",
     re.IGNORECASE,
 )
+# Sending to a person without saying "whatsapp": an audio or a voice note, a greeting ("manda um oi pro Pp"), or "manda pro Pp: ..." /
+# "... dizendo ...". Used only for the final WhatsApp decision (not to switch off the home/computer/document routes like _WHATSAPP does).
+_SEND_VERB = r"(?:manda|mande|envia|envie|enviar|mandar)"
+_SEND_TO_PERSON = re.compile(
+    rf"\b{_SEND_VERB}\s+(?:uma?\s+)?(?:[áa]udio|nota\s+de\s+voz|recado|oi|ol[áa]|bom\s+dia|boa\s+(?:tarde|noite)|beijo|abra[çc]o)\b"
+    rf"|\b{_SEND_VERB}\s+(?:pr[oa]|para\s+(?:o|a)|ao|[àa])\s+[^:\n]{{1,40}}?(?::|\s+(?:dizendo|falando|avisando|perguntando|que)\b)",
+    re.IGNORECASE,
+)
 # "marque dentista dia 30 às 9h": a scheduling verb PLUS a hint of WHEN (a verb alone is too common: "marque o gol").
 _SCHEDULE_VERB = re.compile(
     r"\b(?:(?:des|re)?marcar|(?:des|re)?marque[m]?|cancelar|cancele[m]?)\b", re.IGNORECASE
@@ -118,7 +126,7 @@ class HeuristicGate:
             return GateResult(Route.COMPUTER, 0.9, self.source)
         if _AUTOMATION_WORD.search(text) or (_AUTOMATION_TRIGGER.search(text) and _AUTOMATION_VERB.search(text)):
             return GateResult(Route.AUTOMATION, 0.9, self.source)
-        if _WHATSAPP.search(text) and not _EXPLICIT_SEARCH.search(text):
+        if (_WHATSAPP.search(text) or _SEND_TO_PERSON.search(text)) and not _EXPLICIT_SEARCH.search(text):
             return GateResult(Route.WHATSAPP, 0.9, self.source)
         is_calendar = _CALENDAR.search(text) or (_SCHEDULE_VERB.search(text) and _WHEN.search(text))
         if is_calendar and not _EXPLICIT_SEARCH.search(text):
