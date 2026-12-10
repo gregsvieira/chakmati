@@ -280,3 +280,88 @@ async def test_typing_nothing_into_a_personal_field_is_refused_not_passed_as_the
     llm = LLM('{"action":"type","id":1,"text":""}', DONE)
     await run(make(llm, tmp_path, session, None, steps=12), task="acesse meu instagram")
     assert session.typed == [] and "texto vazio" in llm.prompts[1]
+
+
+# --- the box of the code is not in the snapshot (floating label, covered by its own label): the page is still recognised and the code still typed ---
+from chakmati.features.browser.agent import code_page  # noqa: E402
+
+NO_BOX_PAGE = Snapshot(CODE_PAGE.url, "Instagram", CODE_PAGE.text,
+                       [{"id": 1, "tag": "input", "type": "checkbox", "label": "Trust this device"}, {"id": 2, "tag": "div", "type": "", "label": "Continue"}])
+
+
+class SelfFindingSession(FormSession):
+    """A session that can find the box of the code in the page itself (as the real browser does)."""
+    def __init__(self):
+        super().__init__()
+        self.codes, self.submitted = [], 0
+
+    async def snapshot(self):
+        return NO_BOX_PAGE if not self.submitted else Snapshot("https://www.instagram.com/", "Início", "Seu feed", [{"id": 1, "tag": "a", "type": "", "label": "Perfil"}])
+
+    async def fill_code(self, code):
+        self.codes.append(code)
+        return True
+
+    async def submit_code(self):
+        self.submitted += 1
+
+
+def test_a_code_page_is_recognised_by_what_it_says_not_by_finding_the_box():
+    assert code_page(NO_BOX_PAGE) and code_field(NO_BOX_PAGE) is None
+    assert not code_page(Snapshot("https://x.test/", "Artigo", "Enter the code we sent " + "palavra " * 400, []))   # a long page that merely mentions codes
+
+
+async def test_a_code_the_snapshot_does_not_list_is_still_asked_and_typed_by_the_browser(tmp_path):
+    asked = []
+
+    async def ask(job_id, key, question, secret):
+        asked.append((key, secret))
+        return "482913"
+    session, llm, frames = SelfFindingSession(), LLM('{"action":"done","answer":"entrei"}'), FrameStore(tmp_path)
+    out = await run(BrowserAgent(llm, frames, lambda: session, ask=ask, max_steps=12))
+    assert out == ["entrei"] and asked == [("codigo", True)]
+    assert session.codes == ["482913"] and session.submitted == 1
+    assert "482913" not in json.dumps(llm.prompts) + json.dumps([f["note"] for f in frames.list(JOB)])
+
+
+async def test_without_any_way_to_type_the_code_it_says_so_instead_of_reporting_done(tmp_path):
+    class Blind(FormSession):
+        async def snapshot(self): return NO_BOX_PAGE
+    async def ask(job_id, key, question, secret): return "1"
+    out = await run(make(LLM('{"action":"done","answer":"entrei"}'), tmp_path, Blind(), ask, steps=12))
+    assert out == ["O site pediu um código de verificação, mas não achei onde digitá-lo. Digite o código direto na janela do navegador."]
+
+
+FLOATING = """<html><body style="margin:0;background:#fff">
+<div style="position:absolute;left:20px;top:20px;width:300px;height:60px;border:1px solid #888">
+  <span style="position:absolute;left:8px;top:4px;font-size:12px;pointer-events:auto">Code</span>
+  <input id="c" style="position:absolute;left:0;top:0;width:300px;height:60px;border:0;padding-top:22px;font-size:20px"></div>
+<div id="go" role="button" style="position:absolute;left:20px;top:120px;width:300px;height:40px;background:#07f;color:#fff"
+  onclick="document.title = 'sent:' + document.getElementById('c').value">Continue</div>
+<div role="button" style="position:absolute;left:20px;top:180px;width:300px;height:40px" onclick="document.title='other'">Try another way</div>
+</body></html>"""
+
+
+@live
+async def test_the_real_browser_finds_the_code_box_types_and_presses_continue(tmp_path):
+    s = PlaywrightSession(str(tmp_path / "profile4"), headless=True)
+    await s.start()
+    await s._page.route("https://example.test/**", lambda route: route.fulfill(body=FLOATING, content_type="text/html"))
+    await s.goto("https://example.test/two_step_verification")
+    assert await s.fill_code("482913") is True
+    assert dark_share(await s.screenshot(), (22, 22, 318, 78)) > 0.5     # the code is painted over in the picture
+    await s.submit_code()
+    title = await s._page.title()
+    await s.close()
+    assert title == "sent:482913"          # "Continue", not "Try another way"
+
+
+@live
+async def test_no_box_on_the_page_says_so(tmp_path):
+    s = PlaywrightSession(str(tmp_path / "profile5"), headless=True)
+    await s.start()
+    await s._page.route("https://example.test/**", lambda route: route.fulfill(body="<html><body><p>Nada</p></body></html>", content_type="text/html"))
+    await s.goto("https://example.test/x")
+    found = await s.fill_code("1")
+    await s.close()
+    assert found is False
