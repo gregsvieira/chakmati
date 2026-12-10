@@ -316,8 +316,21 @@ class FormSession(LoginSession):
     async def click(self, ident): self.clicks.append(ident)
 
 
+class AcceptingSession(FormSession):
+    """A site that lets the person in: after the form was sent `accept_after` times the page is the logged-in one (no password field)."""
+    def __init__(self, accept_after=1):
+        super().__init__()
+        self.accept_after = accept_after
+
+    async def snapshot(self):
+        snap = await super().snapshot()
+        if len(self.clicks) < self.accept_after:
+            return snap
+        return Snapshot(snap.url, "Início", "Seu feed", [{"id": 1, "tag": "a", "type": "", "label": "Perfil"}])
+
+
 async def test_the_login_action_asks_fills_both_fields_and_sends_the_form(tmp_path):
-    asked, session = [], FormSession()
+    asked, session = [], AcceptingSession()
 
     async def ask(job_id, key, question, secret):
         asked.append((key, secret))
@@ -346,7 +359,7 @@ async def test_a_login_with_nobody_to_ask_says_so(tmp_path):
 
 
 async def test_the_login_action_reuses_what_the_model_already_asked(tmp_path):
-    asked, session = [], FormSession()
+    asked, session = [], AcceptingSession()
 
     async def ask(job_id, key, question, secret):
         asked.append(key)

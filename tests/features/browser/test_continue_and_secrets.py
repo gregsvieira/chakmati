@@ -11,7 +11,7 @@ from chakmati.features.browser.agent import BrowserAgent, MAX_EXTENSIONS, _go_on
 from chakmati.features.browser.frames import FrameStore
 from chakmati.features.browser.session import PlaywrightSession
 
-from .test_inputs import JOB, LLM, FormSession
+from .test_inputs import JOB, LLM, AcceptingSession, FormSession
 
 SCROLL = '{"action":"scroll","dir":"down"}'
 DONE = '{"action":"done","answer":"pronto"}'
@@ -97,7 +97,7 @@ async def test_a_login_the_site_did_not_accept_is_not_sent_again_without_asking(
 
 async def test_saying_yes_asks_for_new_data_and_tries_once_more(tmp_path):
     asked, ask = answers_for()
-    session = FormSession()
+    session = AcceptingSession(accept_after=2)
     out = await run(make(LLM(LOGIN, LOGIN, DONE), tmp_path, session, ask, steps=12))
     assert asked == ["usuario", "senha", "outro_login", "usuario", "senha"]
     assert len(session.typed) == 4 and out == ["pronto"]
@@ -185,3 +185,24 @@ async def test_the_model_never_reads_the_value_of_a_password_field(tmp_path):
     labels = json.dumps((await s.snapshot()).elements)
     await s.close()
     assert SECRET not in labels
+
+
+async def test_done_is_not_believed_while_the_page_still_asks_for_the_password(tmp_path):
+    asked, ask = answers_for({"outro_login": "não"})
+    session = FormSession()   # the site shows no error: the form just stays
+    out = await run(make(LLM(LOGIN, '{"action":"done","answer":"entrei"}'), tmp_path, session, ask, steps=12))
+    assert out == ["Parei: o site não aceitou o usuário e a senha. Confira os dados e peça de novo quando quiser."]
+    assert asked == ["usuario", "senha", "outro_login"]
+
+
+async def test_saying_yes_after_a_false_done_logs_in_again_with_new_data(tmp_path):
+    asked, ask = answers_for()
+    session = AcceptingSession(accept_after=2)
+    out = await run(make(LLM(LOGIN, '{"action":"done","answer":"entrei"}', LOGIN, DONE), tmp_path, session, ask, steps=12))
+    assert asked == ["usuario", "senha", "outro_login", "usuario", "senha"] and len(session.typed) == 4 and out == ["pronto"]
+
+
+async def test_done_is_fine_when_the_login_form_is_gone(tmp_path):
+    asked, ask = answers_for()
+    out = await run(make(LLM(LOGIN, '{"action":"done","answer":"entrei"}'), tmp_path, AcceptingSession(), ask, steps=12))
+    assert out == ["entrei"] and "outro_login" not in asked
