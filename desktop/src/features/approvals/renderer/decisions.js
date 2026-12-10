@@ -51,21 +51,23 @@
     if (!turn.actionId) return null;
     const item = ((P.state && P.state.overview && P.state.overview.pending) || []).find((p) => p.id === turn.actionId);
     const pending = !!item;
+    const S = window.ApprovalStatus;
+    const state = S.stateOf({ pending, autoSend: !!(P.state && P.state.settings.autoSend), kind: item && item.kind, preApproved: turn.preApproved });
     if (turn.decision) return P.h('p', { class: `decision-result${turn.decision.error ? ' error' : ''}` }, turn.decision.text);
-    if (!pending) return P.stateVersion > turn.sinceState ? P.h('p', { class: 'decision-result' }, 'Concluído.') : null;
-    if (P.state.settings.autoSend && item.kind === 'whatsapp.send') return P.h('p', { class: 'decision-result' }, 'Envio automático ligado: enviando…');
+    if (state === 'preapproved') { turn.preApproved = true; return P.h('p', { class: 'decision-result' }, S.LABEL.preapproved); }
+    if (!pending) return (turn.preApproved || P.stateVersion > turn.sinceState) ? P.h('p', { class: 'decision-result' }, S.LABEL[state]) : null;
     if (turn.own) {
       return P.h('div', { class: 'decision-actions turn-actions' },
         P.h('button', { class: 'ghost', type: 'button', onclick: () => decideTurn(turn, 'reject') }, 'Cancelar'),
         P.h('button', { class: 'ghost', type: 'button', onclick: () => P.redoOwnVoice(turn) }, 'Regravar'),
         P.h('button', { class: 'primary', type: 'button', onclick: () => decideTurn(turn, 'approve') }, 'Confirmar'));
     }
-    return P.h('div', { class: 'decision-actions turn-actions' },
+    return P.h('div', { class: 'decision-waiting' }, P.h('p', { class: 'decision-result' }, S.LABEL.waiting), P.h('div', { class: 'decision-actions turn-actions' },
       item.voice ? P.h('button', { class: 'ghost', type: 'button', onclick: (e) => P.previewVoice(item.id, e.currentTarget) }, 'Ouvir') : null,
       P.h('button', { class: 'ghost', type: 'button', onclick: () => decideTurn(turn, 'reject') }, 'Recusar'),
-      item.kind === 'whatsapp.send' ? P.h('button', { class: 'ghost', type: 'button', onclick: () => decideTurn(turn, 'always') }, 'Aprovar para as próximas') : null,
+      item.kind === 'whatsapp.send' ? P.h('button', { class: 'ghost', type: 'button', onclick: () => decideTurn(turn, 'always') }, 'Aprovar sempre') : null,
       item.auto_ok ? P.h('button', { class: 'ghost', type: 'button', onclick: () => decideTurn(turn, 'keep') }, 'Aprovar e manter aprovado') : null,
-      P.h('button', { class: 'primary', type: 'button', onclick: () => decideTurn(turn, 'approve') }, 'Aprovar'));
+      P.h('button', { class: 'primary', type: 'button', onclick: () => decideTurn(turn, 'approve') }, 'Aprovar')));
   }
 
   Object.assign(P, { renderDecisions, approvalNode });
