@@ -57,7 +57,7 @@ test('a config that is not valid JSON is left exactly as it is, with a warning',
 });
 
 test('start goes through the same function, so a restart is enough for an old install', () => {
-  const sh = fs.readFileSync(SCRIPT, 'utf8');
+  const sh = fs.readFileSync(SCRIPT, 'utf8').replace(/\r\n/g, '\n');   // a Windows checkout has CRLF
   assert.match(sh, /run_cmd\(\) \{[\s\S]*?\n  ensure_config\n/);
   assert.doesNotMatch(sh, /\[ -f wa\.config\.json \] \|\| printf/);   // the old "only when the file is missing" write is gone
 });
