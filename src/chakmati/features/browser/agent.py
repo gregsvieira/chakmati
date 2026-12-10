@@ -154,6 +154,20 @@ def parse_action(text: str) -> dict | None:
     return action if isinstance(action, dict) and isinstance(action.get("action"), str) else None
 
 
+# A page that asks for the one-time code the site just sent (WhatsApp, SMS, e-mail, an authenticator app): the person has it, the model does not.
+_CODE_LABEL = re.compile(r"\b(?:c[oó]digo|code|security code|verification)\b", re.IGNORECASE)
+_CODE_PAGE = re.compile(r"(?:enter|type|insert|digite|insira|informe)\b.{0,50}\b(?:code|c[oó]digo)\b|\b(?:code|c[oó]digo)\b.{0,50}\b(?:sent|enviamos|enviado)\b|we sent|check your (?:whatsapp|sms|e-?mail|messages|phone)|verification code|c[oó]digo de (?:verifica|seguran)|two.?step|two.?factor|autentica[çc][ãa]o em (?:duas|dois)", re.IGNORECASE)
+_CODE_SUBMIT = re.compile(r"^\W*(?:continue|continuar|confirm\w*|verify|verificar|submit|enviar|next|avan[çc]ar|entrar|log\s?in)\W*$", re.IGNORECASE)
+MAX_CODE_ASKS = 3
+
+
+def code_field(snap: Snapshot) -> dict | None:
+    """The box where a verification code goes, when this page asks for one; None on any other page."""
+    if not _CODE_PAGE.search(f"{snap.url} {snap.text[:1500]}"):
+        return None
+    return next((e for e in snap.elements if e.get("tag") == "input" and e.get("type") in {"text", "tel", "number", ""} and _CODE_LABEL.search(str(e.get("label") or ""))), None)
+
+
 _STOP = re.compile(r"^\W*(?:n[ãa]o|nao|parar?|pare|cancela\w*|chega|stop|no)\W*$", re.IGNORECASE)
 _YES = re.compile(r"^\W*(?:sim|s|ok|claro|pode|continua\w*|vai|bora|yes|y)\W*$", re.IGNORECASE)
 
@@ -365,6 +379,7 @@ class BrowserAgent:
             unsent, warned = False, False          # a password was typed and nothing was sent yet
             used, budget, extensions = 0, self._max_steps, 0   # steps taken, steps allowed so far, times the person let it go on
             login_tries = 0                                    # logins sent from this page that left it asking for the password again
+            code_asks = 0                                      # times the person was asked for a verification code
             while True:
                 if used >= budget:
                     more = await self._more(job_id, session, used, extensions)
@@ -382,6 +397,15 @@ class BrowserAgent:
                         yield DECLINED if snap == DECLINED else BLOCKED
                         return
                 flagged = flagged or page_flagged(snap)
+                if code_field(snap) is not None and code_asks < MAX_CODE_ASKS:
+                    outcome = await self._code(job_id, session, snap, answers, secrets, code_asks > 0)
+                    if outcome.startswith("STOP:"):
+                        yield outcome[5:]
+                        return
+                    code_asks += 1
+                    history.append(outcome)
+                    snap = await self._frame(job_id, session, "Código enviado")
+                    continue
                 reply = await self._llm.chat([
                     {"role": "system", "content": PROMPT},
                     {"role": "user", "content": _page_message(task, snap, history, found)},
@@ -394,6 +418,9 @@ class BrowserAgent:
                     warned = True
                     history.append("(you typed the password but did not send the form: click the login button, or finish only after the page changes)")
                     continue
+                if action["action"] == "done" and code_field(snap) is not None:
+                    yield "Não consegui concluir: o site ainda pede o código de verificação. Peça de novo quando tiver o código."
+                    return
                 if action["action"] == "done" and login_tries and any(e.get("type") == "password" for e in snap.elements):
                     # a login was sent and the page still asks for the password: it was not accepted, whatever the model says (many sites show no error at all)
                     verdict = await self._retry_login(job_id, session, answers, secrets)
@@ -487,6 +514,29 @@ class BrowserAgent:
         await self._frame(job_id, session, "Esperando a sua resposta")
         answer = await self._ask(job_id, "continuar", f"Não concluí em {used} passos. Quer que eu continue de onde parei? Responda sim, não, ou diga o que fazer agora.", False)
         return _go_on(answer)
+
+    async def _code(self, job_id: str, session: Session, snap: Snapshot, answers: dict, secrets: set, again: bool) -> str:
+        """The site sent a code to the person: they are asked for it in the conversation (hidden, like a password), it is typed and the form is sent.
+        The model never sees it. Returns what to tell the model, or "STOP:" and what to tell the person."""
+        field = code_field(snap)
+        if self._ask is None:
+            return "STOP:O site pediu um código de verificação, mas não consigo perguntar agora."
+        question = ("O site não aceitou o código. Qual é o novo código?" if again
+                    else "O site pediu um código de verificação (enviado por WhatsApp, SMS ou e-mail). Qual é o código?")
+        await self._frame(job_id, session, "Esperando a sua resposta")
+        value = await self._ask(job_id, "codigo", question, True)
+        if value is None or not value.strip():
+            return "STOP:Não recebi o código a tempo, então parei. Peça de novo quando quiser continuar."
+        answers["codigo"] = value.strip()
+        secrets.add("codigo")
+        await session.type(field["id"], value.strip(), False, secret=True)
+        await self._frame(job_id, session, "Preenchendo o código")
+        button = next((e for e in snap.elements if e["id"] > field["id"] and _CODE_SUBMIT.search(str(e.get("label", "")))), None)
+        if button is not None:
+            await session.click(button["id"])
+        else:
+            await session.type(field["id"], value.strip(), True, secret=True)
+        return "(the verification code was typed and sent by the code step: the page after it shows whether it worked)"
 
     async def _retry_login(self, job_id: str, session: Session, answers: dict, secrets: set) -> str | None:
         """The page still asks for the password after a login was sent. None = try again with new data (it is asked again); a string = what to tell the person."""
@@ -601,6 +651,8 @@ class BrowserAgent:
                 return
             text = str(action.get("text", ""))[:500]
             check_typed(text, task)
+            if not text.strip() and is_personal_field(element):   # "" is inside every task: an empty entry must not pass as "the person's own words"
+                raise BrowserError("texto vazio: esse campo pede um dado pessoal, pergunte ao usuário com ask")
             if is_personal_field(element) and text.strip().lower() not in task.lower():
                 raise BrowserError("esse campo pede um dado pessoal que o usuário não informou: pergunte com ask, não invente")
             await session.type(ident, text, bool(action.get("enter", False)))
