@@ -365,3 +365,64 @@ async def test_no_box_on_the_page_says_so(tmp_path):
     found = await s.fill_code("1")
     await s.close()
     assert found is False
+
+
+# --- any personal field that is still empty: finishing in front of it sends the model back once to ask --------------------------------------------
+from chakmati.features.browser.agent import empty_personal_gate  # noqa: E402
+
+PHONE_PAGE = Snapshot("https://x.test/checkout/contact", "Contato", "Informe seu telefone para continuar",
+                      [{"id": 1, "tag": "input", "type": "tel", "label": "Telefone", "empty": True}, {"id": 2, "tag": "div", "type": "", "label": "Continuar"}])
+
+
+def test_an_empty_personal_field_with_a_button_that_sends_it_is_a_gate():
+    assert empty_personal_gate(PHONE_PAGE)["id"] == 1
+
+
+@pytest.mark.parametrize("elements", [
+    [{"id": 1, "tag": "input", "type": "tel", "label": "Telefone", "empty": False}, {"id": 2, "tag": "div", "type": "", "label": "Continuar"}],   # already filled
+    [{"id": 1, "tag": "input", "type": "tel", "label": "Telefone"}, {"id": 2, "tag": "div", "type": "", "label": "Continuar"}],                     # unknown
+    [{"id": 1, "tag": "input", "type": "text", "label": "Pesquisar", "empty": True}, {"id": 2, "tag": "div", "type": "", "label": "Continuar"}],   # a search box
+    [{"id": 1, "tag": "input", "type": "tel", "label": "Telefone", "empty": True}],                                                                # nothing sends it
+    [{"id": 1, "tag": "input", "type": "password", "label": "Senha", "empty": True}, {"id": 2, "tag": "div", "type": "", "label": "Entrar"}],     # a login has its own action
+])
+def test_what_is_not_a_gate(elements):
+    assert empty_personal_gate(Snapshot("https://x.test/", "x", "x", elements)) is None
+
+
+class GateSession(FormSession):
+    def __init__(self):
+        super().__init__()
+
+    async def snapshot(self): return PHONE_PAGE
+
+
+async def test_finishing_in_front_of_an_empty_personal_field_goes_back_once_to_ask(tmp_path):
+    asked = []
+
+    async def ask(job_id, key, question, secret):
+        asked.append((key, secret))
+        return "11 99999-0000"
+    ask_phone = '{"action":"ask","key":"telefone","question":"Qual é o seu telefone?"}'
+    typed = '{"action":"type","id":1,"from":"telefone","enter":false}'
+    session, llm = GateSession(), LLM('{"action":"done","answer":"pronto"}', ask_phone, typed, '{"action":"done","answer":"pronto"}')
+    out = await run(make(llm, tmp_path, session, ask, steps=12))
+    assert out == ["pronto"] and asked == [("telefone", False)]
+    assert "still asks for" in llm.prompts[1] and "Telefone" in llm.prompts[1]
+    assert session.typed == [(1, "11 99999-0000", False, False)]
+
+
+async def test_the_reminder_comes_once_per_page(tmp_path):
+    out = await run(make(LLM('{"action":"done","answer":"pronto"}', '{"action":"done","answer":"pronto"}'), tmp_path, GateSession(), None, steps=12))
+    assert out == ["pronto"]   # the second done is accepted: the task may simply not need that field
+
+
+@live
+async def test_the_snapshot_says_which_fields_are_empty(tmp_path):
+    s = PlaywrightSession(str(tmp_path / "profile6"), headless=True)
+    await s.start()
+    html = '<html><body><input type="tel" aria-label="Telefone"><input type="text" aria-label="Nome" value="Ana"><button>Continuar</button></body></html>'
+    await s._page.route("https://example.test/**", lambda route: route.fulfill(body=html, content_type="text/html"))
+    await s.goto("https://example.test/c")
+    by = {e["label"]: e for e in (await s.snapshot()).elements}
+    await s.close()
+    assert by["Telefone"]["empty"] is True and by["Nome"]["empty"] is False and by["Continuar"]["empty"] is None
