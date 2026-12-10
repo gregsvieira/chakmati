@@ -70,7 +70,7 @@ class HomeLink:
 
     async def status(self) -> dict:
         """Connected or not, and the music players it can see; never raises (a problem is a sentence for the person)."""
-        info: dict = {"configured": self.auth.configured, "connected": False, "needs_reconnect": self.auth.needs_reconnect, "url": self.auth.base_url, "pending": self.connector.pending, "players": [], "alexa_help": ALEXA_HELP}
+        info: dict = {"configured": self.auth.configured, "connected": False, "needs_reconnect": self.auth.needs_reconnect, "alexa_unavailable": False, "url": self.auth.base_url, "pending": self.connector.pending, "players": [], "alexa_help": ALEXA_HELP}
         if not self.auth.configured:
             return info
         try:
@@ -81,6 +81,8 @@ class HomeLink:
             return info
         info["connected"] = True
         info["players"] = [{"name": e.name, "state": e.state} for e in entities if e.domain == "media_player"][:20]
+        # speakers are there but none answers: the saved Alexa link is not working (Amazon refused, or Home Assistant is retrying), so it must be linked again
+        info["alexa_unavailable"] = bool(info["players"]) and all(p["state"] == "unavailable" for p in info["players"])
         return info
 
     def router(self) -> APIRouter:

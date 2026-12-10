@@ -10,7 +10,9 @@
     const home = (P.state && P.state.overview && P.state.overview.home) || {};
     $('home-open').hidden = !!home.connected;
     $('home-on').hidden = !home.connected;
-    $('home-alexa').hidden = !(home.connected && !(home.players || []).length);   // connected, but no speaker yet: the way to link the Alexa
+    const stuck = !!(home.connected && home.alexa_unavailable);   // speakers are there but none answers: the saved Alexa link must be made again
+    $('home-alexa').hidden = !(home.connected && (!(home.players || []).length || stuck));   // connected, but no speaker yet (or none answering): the way to link the Alexa
+    $('home-alexa').textContent = stuck ? 'Reconectar a Alexa' : 'Conectar a Alexa';
   }
 
   flow.bind();
