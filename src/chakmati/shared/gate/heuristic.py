@@ -86,7 +86,7 @@ _CALENDAR = re.compile(
 )
 _WHATSAPP = re.compile(
     r"\b(?:whats\w*|zap(?:zap)?|wpp|mensagens?\s+(?:novas?|n[ãa]o\s+lidas?)"
-    r"|(?:manda|mande|envie|enviar|mandar)\s+(?:uma?\s+)?mensagem)\b",
+    r"|(?:manda|mande|envia|envie|enviar|mandar)\s+(?:uma?\s+)?(?:mensagem|[áa]udio|nota\s+de\s+voz))\b",
     re.IGNORECASE,
 )
 # "marque dentista dia 30 às 9h": a scheduling verb PLUS a hint of WHEN (a verb alone is too common: "marque o gol").
