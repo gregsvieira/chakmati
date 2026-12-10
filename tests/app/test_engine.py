@@ -236,3 +236,62 @@ async def test_the_stream_of_a_message_with_attachments_is_a_route_and_a_job_eve
 async def test_without_the_files_assistant_attachments_are_ignored_and_the_chat_answers(store):
     reply = await Engine(FakeGate(Route.CHAT), FakeLLM(), store).handle("oi tudo bem?", ["c" * 32])
     assert reply.kind == "answer"
+
+
+# ----------------------------------------------------------------------------- the chosen way of speaking is heard on every route, not only in chat
+class OneRoll:
+    """random.Random stand-in: every roll succeeds (opening and closing) and the first phrase is picked."""
+
+    def random(self):
+        return 0.0
+
+    def choice(self, seq):
+        return seq[0]
+
+
+def speaking(route, assistant, personality="carioca"):
+    return Engine(FakeGate(route), StreamingLLM(), JobStore(":memory:"), whatsapp_assistant=assistant, calendar_assistant=assistant,
+                  personality=personality, pronouns="ele", rng=OneRoll(), typing_delay=0)
+
+
+async def test_the_default_personality_leaves_a_job_answer_alone():
+    engine = speaking(Route.CALENDAR, FakeAssistant(), personality="padrao")
+    job = engine._store.get((await engine.handle("e aí?")).job_id)
+    assert await engine.run_job(job) == "agenda: 2 eventos"
+
+
+class Listing:
+    def __init__(self, text):
+        self.text = text
+
+    async def handle(self, _):
+        return self.text
+
+
+@pytest.mark.parametrize("route,plain", [(Route.CALENDAR, "agenda: 2 eventos"), (Route.WHATSAPP, "Nenhuma conversa com mensagens não lidas.")])
+async def test_a_short_job_answer_takes_the_personality_in_both_ways_to_run_a_job(route, plain):
+    engine = speaking(route, Listing(plain))
+    job = engine._store.get((await engine.handle("e aí?")).job_id)
+    sync, streamed = await engine.run_job(job), "".join(await collect(engine.run_job_stream(job)))
+    core = plain.rstrip(".")      # the closing vocative takes the place of the full stop
+    assert sync != plain and core in sync
+    assert streamed != plain and core in streamed
+
+
+@pytest.mark.parametrize("text", [
+    "Conversas com mensagens não lidas:\n- Maria: 2 não lida(s)",      # a list stays exact
+    "Maria disse: chego às 10",                                       # what somebody wrote is not wrapped in slang
+    "Enviar para Maria? [[action:abc]]",                              # a pending approval stays exact
+])
+async def test_lists_quoted_messages_and_approvals_are_never_dressed_up(text):
+    engine = speaking(Route.WHATSAPP, Listing(text))
+    job = engine._store.get((await engine.handle("lê")).job_id)
+    assert await engine.run_job(job) == text
+    assert "".join(await collect(engine.run_job_stream(job))) == text
+
+
+def test_the_engine_dresses_a_notice_with_the_personality_it_has_now():
+    engine = speaking(Route.CHAT, None)
+    assert engine.flavor_notice("Você recebeu 2 novas mensagens de Pp") != "Você recebeu 2 novas mensagens de Pp"
+    engine.set_personality("padrao")
+    assert engine.flavor_notice("Você recebeu 2 novas mensagens de Pp") == "Você recebeu 2 novas mensagens de Pp"
