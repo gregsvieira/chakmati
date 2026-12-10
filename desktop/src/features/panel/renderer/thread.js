@@ -11,6 +11,7 @@
     turn.sinceState = P.stateVersion;
     turn.raw = text || ''; // the marker can arrive split across chunks, so the raw text is kept and the shown text derived from it
     turn.text = (text || '').replace(/\s*\[\[action:[0-9a-f]{32}\]\]\s*/g, '').replace(/\s*\[\[[^\]]*$/, '').trim();
+    if (turn.actionId) turn.text = window.ApprovalStatus.withoutWaitingSentence(turn.text);   // the status line below says it, and keeps saying the truth
   }
 
   // Addresses in a message: the text stays and a small link icon follows it; the icon opens the address in the person's own browser
@@ -33,6 +34,7 @@
   // "Plano:\n1. ...\n2. ..." at the start of an answer is a card: open while the Chakmati works, folded when it is done (the person can open it again)
   const PLAN = /^Plano:\n((?:\d+\.[^\n]*\n?)+)\n*/;
   function bodyNodes(turn) {
+    if (turn.actionId && !turn.text) return [];   // a proposal with nothing else to say: only its status line
     const text = turn.text || '…';
     const m = PLAN.exec(text);
     if (!m) return [P.h('span', { class: 'turn-text' }, linkNodes(text))];
