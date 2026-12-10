@@ -75,7 +75,7 @@
   }
 
   const engineAwake = () => !!(P.state && P.state.overview && P.state.overview.awake);
-  const waitingForWords = () => engineAwake() || awaitingSetting() || P.awaitingRead();
+  const waitingForWords = () => engineAwake() || awaitingSetting() || P.awaitingRead() || P.awaitingVoiceAnswer();
 
   // He is listening for an answer, in his own words. Called by the engine (a wake phrase) he already said "Fala paizão!", so there only the chime;
   // for a question he asked himself ("Deseja que eu leia?") he says one of the same phrases. Without voice, the chime.
@@ -97,7 +97,7 @@
   function chimeIfWaiting() {
     if (!(P.state && P.state.settings.talk)) return;
     if (engineAwake()) chime();
-    else if (awaitingSetting() || P.awaitingRead()) signalListening();
+    else if (awaitingSetting() || P.awaitingRead() || P.awaitingVoiceAnswer()) signalListening();
   }
 
   // Said while the previous one is still being transcribed ("Ôh, Xácmáti" and then the command at once): kept, newest last, two at most.
@@ -115,12 +115,13 @@
         return;
       }
       const text = (res.text || '').trim();
-      const waiting = !!res.awake || awaitingSetting() || P.awaitingRead();
+      const waiting = !!res.awake || awaitingSetting() || P.awaitingRead() || P.awaitingVoiceAnswer();
       if (!window.ListenPolicy.shouldAct({ text, wake: res.wake, awake: waiting })) {
         if (waiting) announce(window.ListenPhrases.notHeardPhrase(P.state && P.state.settings.pronouns));   // he was waiting and heard nothing he can use: say so
         return;
       }
       announcedInARow = 0;
+      if (P.tryVoiceAnswer(text)) return;   // a question of the browser is open (and it is not a secret one): this is its answer, not a command
       if (P.state && P.state.busy) { queued = { text, at: Date.now() }; return; } // still answering the last one: do this next
       P.submit(text, { voice: true });
     } finally {

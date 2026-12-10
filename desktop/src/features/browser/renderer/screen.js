@@ -37,6 +37,7 @@
         P.renderThread(false);
       } }, P.h('label', { class: 'ask-label' }, ask.prompt), P.h('div', { class: 'ask-row' }, input, send, fail), problem);
       if (ask.confirm) input.hidden = true;
+      if (!ask.secret && !ask.confirm && P.state && P.state.settings && P.state.settings.talk) form.insertBefore(P.h('p', { class: 'hint' }, 'Você também pode responder falando: o que você disser aparece aqui, e depois diga “enviar”.'), problem);
       turn.askInput = input;
     }
     return turn.askEl;
@@ -65,6 +66,17 @@
     }
   }
 
-  Object.assign(P, { shotNode, askNode, renderScreen });
+  // A question that a voice may answer (never a secret one): what is heard goes into its box, and "enviar" sends it.
+  const awaitingVoiceAnswer = () => !!window.VoiceAnswer.target(thread);
+  function tryVoiceAnswer(text) {
+    const turn = window.VoiceAnswer.target(thread);
+    if (!turn) return false;
+    const move = window.VoiceAnswer.decide({ text, boxValue: turn.askInput.value });
+    if (move.kind === 'fill') turn.askInput.value = move.text;
+    else if (move.kind === 'send' && turn.askEl) turn.askEl.requestSubmit();
+    return true;
+  }
+
+  Object.assign(P, { shotNode, askNode, renderScreen, awaitingVoiceAnswer, tryVoiceAnswer });
 
 })();

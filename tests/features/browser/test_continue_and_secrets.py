@@ -367,6 +367,67 @@ async def test_no_box_on_the_page_says_so(tmp_path):
     assert found is False
 
 
+# --- any personal field that is still empty: finishing in front of it sends the model back once to ask --------------------------------------------
+from chakmati.features.browser.agent import empty_personal_gate  # noqa: E402
+
+PHONE_PAGE = Snapshot("https://x.test/checkout/contact", "Contato", "Informe seu telefone para continuar",
+                      [{"id": 1, "tag": "input", "type": "tel", "label": "Telefone", "empty": True}, {"id": 2, "tag": "div", "type": "", "label": "Continuar"}])
+
+
+def test_an_empty_personal_field_with_a_button_that_sends_it_is_a_gate():
+    assert empty_personal_gate(PHONE_PAGE)["id"] == 1
+
+
+@pytest.mark.parametrize("elements", [
+    [{"id": 1, "tag": "input", "type": "tel", "label": "Telefone", "empty": False}, {"id": 2, "tag": "div", "type": "", "label": "Continuar"}],   # already filled
+    [{"id": 1, "tag": "input", "type": "tel", "label": "Telefone"}, {"id": 2, "tag": "div", "type": "", "label": "Continuar"}],                     # unknown
+    [{"id": 1, "tag": "input", "type": "text", "label": "Pesquisar", "empty": True}, {"id": 2, "tag": "div", "type": "", "label": "Continuar"}],   # a search box
+    [{"id": 1, "tag": "input", "type": "tel", "label": "Telefone", "empty": True}],                                                                # nothing sends it
+    [{"id": 1, "tag": "input", "type": "password", "label": "Senha", "empty": True}, {"id": 2, "tag": "div", "type": "", "label": "Entrar"}],     # a login has its own action
+])
+def test_what_is_not_a_gate(elements):
+    assert empty_personal_gate(Snapshot("https://x.test/", "x", "x", elements)) is None
+
+
+class GateSession(FormSession):
+    def __init__(self):
+        super().__init__()
+
+    async def snapshot(self): return PHONE_PAGE
+
+
+async def test_finishing_in_front_of_an_empty_personal_field_goes_back_once_to_ask(tmp_path):
+    asked = []
+
+    async def ask(job_id, key, question, secret):
+        asked.append((key, secret))
+        return "11 99999-0000"
+    ask_phone = '{"action":"ask","key":"telefone","question":"Qual é o seu telefone?"}'
+    typed = '{"action":"type","id":1,"from":"telefone","enter":false}'
+    session, llm = GateSession(), LLM('{"action":"done","answer":"pronto"}', ask_phone, typed, '{"action":"done","answer":"pronto"}')
+    out = await run(make(llm, tmp_path, session, ask, steps=12))
+    assert out == ["pronto"] and asked == [("telefone", False)]
+    assert "still asks for" in llm.prompts[1] and "Telefone" in llm.prompts[1]
+    assert session.typed == [(1, "11 99999-0000", False, False)]
+
+
+async def test_the_reminder_comes_once_per_page(tmp_path):
+    out = await run(make(LLM('{"action":"done","answer":"pronto"}', '{"action":"done","answer":"pronto"}'), tmp_path, GateSession(), None, steps=12))
+    assert out == ["pronto"]   # the second done is accepted: the task may simply not need that field
+
+
+@live
+async def test_the_snapshot_says_which_fields_are_empty(tmp_path):
+    s = PlaywrightSession(str(tmp_path / "profile6"), headless=True)
+    await s.start()
+    html = '<html><body><input type="tel" aria-label="Telefone"><input type="text" aria-label="Nome" value="Ana"><button>Continuar</button></body></html>'
+    await s._page.route("https://example.test/**", lambda route: route.fulfill(body=html, content_type="text/html"))
+    await s.goto("https://example.test/c")
+    by = {e["label"]: e for e in (await s.snapshot()).elements}
+    await s.close()
+    assert by["Telefone"]["empty"] is True and by["Nome"]["empty"] is False and by["Continuar"]["empty"] is None
+
+
 # --- the site turns the password box into plain text after the form was sent (Instagram does): it is still the password box -------------------------
 REVEALED = Snapshot("https://www.instagram.com/", "Instagram", "Log into Instagram",
                     [{"id": 1, "tag": "input", "type": "text", "label": "Mobile number, username or email"},
@@ -411,3 +472,48 @@ async def test_the_snapshot_marks_a_secret_box_even_when_the_page_shows_its_text
     assert by["user"]["secret"] is False
     secret = next(e for e in (await page.snapshot()).elements if e["tag"] == "input" and e["type"] == "text" and e["label"] != "user")
     assert secret["secret"] is True
+
+
+# --- any site, not only the one that showed the problem: a box is a secret by what it says and how it is drawn, not by one site's markup ------------
+OTHER_SITES = """<html><head><meta charset="utf-8"></head><body style="margin:0;background:#fff">
+<label for="a" style="position:absolute;left:20px;top:0">Digite sua senha</label>
+<input id="a" type="text" style="position:absolute;left:20px;top:20px;width:300px;height:40px;font-size:20px">
+<input id="b" type="text" aria-label="PIN" style="-webkit-text-security:disc;position:absolute;left:20px;top:80px;width:300px;height:40px;font-size:20px">
+<label for="c" style="position:absolute;left:20px;top:140px">Contraseña</label>
+<input id="c" type="text" style="position:absolute;left:20px;top:160px;width:300px;height:40px;font-size:20px">
+<input id="d" type="text" aria-label="Nome completo" style="position:absolute;left:20px;top:220px;width:300px;height:40px;font-size:20px">
+<label style="position:absolute;left:20px;top:280px"><input id="e" type="checkbox"> Mostrar senha</label>
+<input id="f" type="text" placeholder="Pesquisar" style="position:absolute;left:20px;top:320px;width:300px;height:40px;font-size:20px">
+<a href="#x" style="position:absolute;left:20px;top:380px">Esqueci minha senha</a>
+</body></html>"""
+
+
+@live
+async def test_a_box_is_a_secret_by_its_label_or_by_how_it_is_drawn_on_any_site(tmp_path):
+    s = PlaywrightSession(str(tmp_path / "profile7"), headless=True)
+    await s.start()
+    await s._page.route("https://example.test/**", lambda route: route.fulfill(body=OTHER_SITES, content_type="text/html"))
+    await s.goto("https://example.test/form")
+    for sel, text in (("#a", "AAAA1111"), ("#b", "BBBB2222"), ("#c", "CCCC3333"), ("#d", "Maria Souza"), ("#f", "ffff")):
+        await s._page.fill(sel, text)
+    elements = (await s.snapshot()).elements
+    marked = {e["label"]: e["secret"] for e in elements if e["tag"] == "input"}
+    assert marked["PIN"] is True                                  # dots drawn by the CSS
+    flags = {i: await s._page.get_attribute(i, "data-chk-secret") for i in ("#a", "#b", "#c", "#d", "#f")}
+    assert flags["#a"] == "1" and flags["#b"] == "1" and flags["#c"] == "1"      # the words of the label, in Portuguese and in Spanish
+    assert flags["#d"] is None and flags["#f"] is None            # a name and a search box are not
+    assert await s._page.get_attribute("#e", "data-chk-secret") is None          # "show password" is a checkbox, not a password
+    labels = json.dumps(elements)
+    for secret in ("AAAA1111", "BBBB2222", "CCCC3333"):
+        assert secret not in labels                               # and the model never reads what is in them
+    shot = await s.screenshot()
+    assert dark_share(shot, (22, 22, 318, 58)) > 0.9 and dark_share(shot, (22, 82, 318, 118)) > 0.9 and dark_share(shot, (22, 162, 318, 198)) > 0.9
+    assert dark_share(shot, (22, 222, 318, 258)) < 0.2            # the name stays readable
+    await s.close()
+
+
+def test_the_password_check_is_one_function_for_every_step():
+    import re
+    from pathlib import Path
+    source = Path(__import__("chakmati.features.browser.agent", fromlist=["x"]).__file__).read_text(encoding="utf-8")
+    assert not re.search(r'e\.get\("type"\) == "password"', source)   # no step decides by type alone
