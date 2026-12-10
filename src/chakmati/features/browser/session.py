@@ -24,7 +24,7 @@ MAX_ELEMENTS = 60
 # What holds a secret: every password field, any field the agent typed a secret into (marked when it was typed), and any field that says it is a password
 # by its name, autocomplete or label: a page may turn the field into plain text with the "show" eye, or build a new one when it does.
 SECRET_SELECTOR = ", ".join([
-    "input[type=password]", "[data-chk-secret]",
+    "input[type=password]", "[data-chk-secret]", "input[autocomplete=one-time-code]",
     "input[autocomplete*=password i]", "input[name*=pass i]", "input[id*=pass i]",
     "input[aria-label*=password i]", "input[aria-label*=senha i]", "input[placeholder*=password i]", "input[placeholder*=senha i]",
 ])
@@ -178,6 +178,7 @@ class PlaywrightSession:
         self._pw = None
         self._context = None
         self._page = None
+        self._code_box = None
 
     async def start(self) -> None:
         try:
@@ -258,6 +259,32 @@ class PlaywrightSession:
         if submit:
             await box.press("Enter")
             await self._settle(navigating=True)
+
+    _CODE_BOXES = ('input[autocomplete="one-time-code"]', 'input[name*="code" i]', 'input[id*="code" i]', 'input[aria-label*="code" i]', 'input[aria-label*="código" i]',
+                   'input[placeholder*="code" i]', 'input[placeholder*="código" i]', 'input[inputmode="numeric"]', 'input[type="tel"]', 'input[type="text"]', "input:not([type])")
+
+    async def fill_code(self, code: str) -> bool:
+        """Types a verification code into the box of the page, found in the page itself (the snapshot may not list it). It is marked as a secret first."""
+        for selector in self._CODE_BOXES:
+            box = self._page.locator(f"{selector}:visible")
+            if await box.count():
+                first = box.first
+                await first.evaluate("e => e.setAttribute('data-chk-secret', '1')")
+                await first.fill(code, timeout=8_000)
+                self._code_box = first
+                return True
+        return False
+
+    async def submit_code(self) -> None:
+        """Sends the code: the Continue / Confirm button when there is one, otherwise Enter in the box."""
+        names = re.compile(r"^\s*(?:continue|continuar|confirm\w*|verify|verificar|submit|enviar|next|avan[çc]ar)\s*$", re.IGNORECASE)
+        for finder in (self._page.get_by_role("button", name=names), self._page.get_by_text(names)):
+            if await finder.count():
+                await finder.first.click(timeout=4_000)
+                await self._settle(navigating=True)
+                return
+        await self._code_box.press("Enter")
+        await self._settle(navigating=True)
 
     async def scroll(self, down: bool) -> None:
         await self._page.mouse.wheel(0, 700 if down else -700)

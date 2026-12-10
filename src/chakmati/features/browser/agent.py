@@ -161,9 +161,15 @@ _CODE_SUBMIT = re.compile(r"^\W*(?:continue|continuar|confirm\w*|verify|verifica
 MAX_CODE_ASKS = 3
 
 
+def code_page(snap: Snapshot) -> bool:
+    """This page asks for the code the site just sent. Judged by what the page says (not by finding the box: a floating label, or a box the snapshot
+    leaves out, must not make the agent walk past it); a long page that only mentions codes (an article, a help page) is not one."""
+    return len(snap.text) < 1500 and bool(_CODE_PAGE.search(f"{snap.url} {snap.text}"))
+
+
 def code_field(snap: Snapshot) -> dict | None:
-    """The box where a verification code goes, when this page asks for one; None on any other page."""
-    if not _CODE_PAGE.search(f"{snap.url} {snap.text[:1500]}"):
+    """The box where a verification code goes, as the snapshot shows it (None when the page asks for no code, or the snapshot does not list the box)."""
+    if not code_page(snap):
         return None
     return next((e for e in snap.elements if e.get("tag") == "input" and e.get("type") in {"text", "tel", "number", ""} and _CODE_LABEL.search(str(e.get("label") or ""))), None)
 
@@ -397,7 +403,7 @@ class BrowserAgent:
                         yield DECLINED if snap == DECLINED else BLOCKED
                         return
                 flagged = flagged or page_flagged(snap)
-                if code_field(snap) is not None and code_asks < MAX_CODE_ASKS:
+                if code_page(snap) and code_asks < MAX_CODE_ASKS:
                     outcome = await self._code(job_id, session, snap, answers, secrets, code_asks > 0)
                     if outcome.startswith("STOP:"):
                         yield outcome[5:]
@@ -418,7 +424,7 @@ class BrowserAgent:
                     warned = True
                     history.append("(you typed the password but did not send the form: click the login button, or finish only after the page changes)")
                     continue
-                if action["action"] == "done" and code_field(snap) is not None:
+                if action["action"] == "done" and code_page(snap):
                     yield "Não consegui concluir: o site ainda pede o código de verificação. Peça de novo quando tiver o código."
                     return
                 if action["action"] == "done" and login_tries and any(e.get("type") == "password" for e in snap.elements):
@@ -519,6 +525,10 @@ class BrowserAgent:
         """The site sent a code to the person: they are asked for it in the conversation (hidden, like a password), it is typed and the form is sent.
         The model never sees it. Returns what to tell the model, or "STOP:" and what to tell the person."""
         field = code_field(snap)
+        fill = getattr(session, "fill_code", None)   # the browser finds the box itself when the snapshot does not list it
+        if field is None and fill is None:
+            log.info("code page without a box the agent can use: %s", [(e.get("tag"), e.get("type"), str(e.get("label"))[:25]) for e in snap.elements][:15])
+            return "STOP:O site pediu um código de verificação, mas não achei onde digitá-lo. Digite o código direto na janela do navegador."
         if self._ask is None:
             return "STOP:O site pediu um código de verificação, mas não consigo perguntar agora."
         question = ("O site não aceitou o código. Qual é o novo código?" if again
@@ -529,13 +539,20 @@ class BrowserAgent:
             return "STOP:Não recebi o código a tempo, então parei. Peça de novo quando quiser continuar."
         answers["codigo"] = value.strip()
         secrets.add("codigo")
-        await session.type(field["id"], value.strip(), False, secret=True)
-        await self._frame(job_id, session, "Preenchendo o código")
-        button = next((e for e in snap.elements if e["id"] > field["id"] and _CODE_SUBMIT.search(str(e.get("label", "")))), None)
-        if button is not None:
-            await session.click(button["id"])
+        if field is not None:
+            await session.type(field["id"], value.strip(), False, secret=True)
+            await self._frame(job_id, session, "Preenchendo o código")
+            button = next((e for e in snap.elements if e["id"] > field["id"] and _CODE_SUBMIT.search(str(e.get("label", "")))), None)
+            if button is not None:
+                await session.click(button["id"])
+            else:
+                await session.type(field["id"], value.strip(), True, secret=True)
         else:
-            await session.type(field["id"], value.strip(), True, secret=True)
+            if not await fill(value.strip()):
+                log.info("code page: no box found in the page itself either: %s", [(e.get("tag"), e.get("type"), str(e.get("label"))[:25]) for e in snap.elements][:15])
+                return "STOP:O site pediu um código de verificação, mas não achei onde digitá-lo. Digite o código direto na janela do navegador."
+            await self._frame(job_id, session, "Preenchendo o código")
+            await session.submit_code()
         return "(the verification code was typed and sent by the code step: the page after it shows whether it worked)"
 
     async def _retry_login(self, job_id: str, session: Session, answers: dict, secrets: set) -> str | None:
