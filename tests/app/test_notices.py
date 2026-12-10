@@ -289,3 +289,20 @@ async def test_whatsapp_watcher_can_stay_silent_about_the_connection():
     watcher = WhatsAppWatcher(Down(), board, announce_connection=False)
     await watcher.poll_once()
     assert board.since(0) == []
+
+
+def test_a_styler_dresses_each_notice_once_when_it_is_posted():
+    board = NoticeBoard()
+    board.styler = lambda text: f"Opa! {text}"
+    n = board.add("whatsapp", "Você recebeu 2 novas mensagens de Pp", "Você recebeu novas mensagens", key="k")
+    assert n.text == "Opa! Você recebeu 2 novas mensagens de Pp" and n.masked == "Opa! Você recebeu novas mensagens"
+    assert board.since(0)[0].text == n.text      # what is read later is the same text, not a new roll
+
+
+def test_a_styler_that_breaks_never_loses_the_notice():
+    def broken(_):
+        raise RuntimeError("boom")
+
+    board = NoticeBoard()
+    board.styler = broken
+    assert board.add("system", "texto", "texto").text == "texto"

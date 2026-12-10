@@ -70,6 +70,7 @@ def create_app(
     app = FastAPI(lifespan=lifespan)
     app.state.notifier = notifier
     notices = board or NoticeBoard()
+    notices.styler = engine.flavor_notice   # the notices the bubble speaks use the chosen personality too
 
     def approval_services() -> list[ApprovalService]:
         services: list[ApprovalService] = [x for x in (calendar, whatsapp, automations, home, computer) if x is not None]

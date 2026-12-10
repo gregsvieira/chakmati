@@ -35,13 +35,23 @@ class NoticeBoard:
         self._now = now
         self._next = 1
         self._waiters: list[asyncio.Future[None]] = []
+        self.styler: Callable[[str], str] | None = None  # how the assistant speaks (its personality): applied once, when a notice is posted
+
+    def _styled(self, text: str) -> str:
+        if self.styler is None:
+            return text
+        try:
+            return self.styler(text) or text
+        except Exception:  # a notice is never lost to a styling problem
+            log.warning("notice styler failed", exc_info=True)
+            return text
 
     @property
     def last_id(self) -> int:
         return self._next - 1
 
     def add(self, kind: str, text: str, masked: str, key: str = "", chat: str = "", count: int = 0) -> Notice:
-        notice = Notice(self._next, kind, text, masked, self._now(), key, chat, count)
+        notice = Notice(self._next, kind, self._styled(text), self._styled(masked), self._now(), key, chat, count)
         self._next += 1
         self._items.append(notice)
         for waiter in self._waiters:

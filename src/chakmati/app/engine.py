@@ -163,6 +163,19 @@ class Engine:
     def _flavored(self, answer: str) -> str:
         return personalities.flavor(answer, self._personality, self._rng, self._pronouns)
 
+    def flavor_notice(self, text: str) -> str:
+        """A proactive notice ("Você recebeu 2 novas mensagens de Pp") in the chosen way of speaking, as it is now."""
+        return self._flavored(text)
+
+    def _job_answer(self, route: str, text: str) -> str:
+        """What a job says, in the chosen way of speaking. Lists, approvals and code stay exact (`eligible`); so does anything that quotes
+        what somebody wrote in WhatsApp, which no slang may be wrapped around."""
+        if route == Route.WHATSAPP.value and any(mark in text for mark in (":", '"', "“", "«")):
+            return text
+        if route in (Route.CALENDAR.value, Route.WHATSAPP.value, Route.HOME.value, Route.AUTOMATION.value):
+            return self._flavored(text)
+        return text
+
     def _msgs(self, route: Route, text: str, today: str | None = None, offline: bool = False) -> list[dict[str, str]]:
         """The model's messages, plus (only when the person said their pronouns) the one line that tells it how to address them."""
         messages = _messages(route, text, today, offline)
@@ -351,13 +364,13 @@ class Engine:
 
     async def run_job(self, job: Job) -> str:
         if job.route == Route.CALENDAR.value:
-            return await self._calendar_job(job)
+            return self._job_answer(job.route, await self._calendar_job(job))
         if job.route == Route.WHATSAPP.value:
-            return await self._whatsapp_job(job)
+            return self._job_answer(job.route, await self._whatsapp_job(job))
         if job.route == Route.AUTOMATION.value:
-            return await self._automation_job(job)
+            return self._job_answer(job.route, await self._automation_job(job))
         if job.route == Route.HOME.value:
-            return await self._home_job(job)
+            return self._job_answer(job.route, await self._home_job(job))
         if job.route == Route.FILES.value:
             return await self._files_job(job)
         if job.route in (Route.COMPUTER.value, Route.BROWSER.value):
@@ -408,16 +421,16 @@ class Engine:
     async def run_job_stream(self, job: Job) -> AsyncIterator[str]:
         """Streaming counterpart of `run_job`: yields the answer as it is produced."""
         if job.route == Route.CALENDAR.value:
-            yield await self._calendar_job(job)
+            yield self._job_answer(job.route, await self._calendar_job(job))
             return
         if job.route == Route.WHATSAPP.value:
-            yield await self._whatsapp_job(job)
+            yield self._job_answer(job.route, await self._whatsapp_job(job))
             return
         if job.route == Route.AUTOMATION.value:
-            yield await self._automation_job(job)
+            yield self._job_answer(job.route, await self._automation_job(job))
             return
         if job.route == Route.HOME.value:
-            yield await self._home_job(job)
+            yield self._job_answer(job.route, await self._home_job(job))
             return
         if job.route == Route.FILES.value:
             if self._files is None:
