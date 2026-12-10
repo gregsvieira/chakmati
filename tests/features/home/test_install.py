@@ -93,6 +93,26 @@ async def test_the_daemon_and_the_container_are_asked_with_fixed_commands(tmp_pa
     assert inspect.calls[0] == ["docker", "inspect", "--format", "{{.State.Running}}", CONTAINER]
 
 
+async def test_the_age_of_the_image_is_read_from_what_docker_prints(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    built = (datetime.now(timezone.utc) - timedelta(days=40)).strftime("%Y-%m-%dT%H:%M:%S.123456789Z")      # Docker prints nanoseconds
+    cmd = Cmd({"docker image inspect": (0, built)})
+    age = await docker_home(tmp_path, cmd).image_age_days()
+    assert age is not None and 39.9 < age < 40.1
+    assert cmd.calls[0] == ["docker", "image", "inspect", "--format", "{{.Created}}", IMAGE]
+    assert await docker_home(tmp_path, Cmd({"docker image inspect": (1, "No such image")})).image_age_days() is None
+    assert await docker_home(tmp_path, Cmd({"docker image inspect": (0, "not a date")})).image_age_days() is None
+
+
+async def test_the_container_is_current_only_when_it_runs_the_image_that_is_here(tmp_path):
+    same = Cmd({"docker inspect": (0, "sha256:aaa"), "docker image inspect": (0, "sha256:aaa")})
+    assert await docker_home(tmp_path, same).runs_current_image() is True
+    old = Cmd({"docker inspect": (0, "sha256:old"), "docker image inspect": (0, "sha256:new")})
+    assert await docker_home(tmp_path, old).runs_current_image() is False
+    assert same.calls[0] == ["docker", "inspect", "--format", "{{.Image}}", CONTAINER]
+    assert await docker_home(tmp_path, Cmd({"docker inspect": (1, "")})).runs_current_image() is False
+
+
 async def test_docker_desktop_is_opened_on_macos_only_through_open(tmp_path):
     cmd = Cmd()
     assert await docker_home(tmp_path, cmd, exists=lambda p: p == dock.MAC_APP).open_desktop() is True
@@ -269,6 +289,12 @@ class FakeDocker:
 
     async def moved(self):
         return getattr(self, "is_moved", False)
+
+    async def image_age_days(self):
+        return getattr(self, "age", None)
+
+    async def runs_current_image(self):
+        return getattr(self, "current", True)
 
     async def remove(self):
         self.did.append("remove")
@@ -515,6 +541,54 @@ async def test_it_never_installs_or_downloads_at_start_and_never_raises(tmp_path
     installer, *_ = make_installer(tmp_path, Broken())
     installer._mark_managed()
     await installer.ensure_up()
+
+
+# --- an old image is refreshed ---------------------------------------------------------------------------------------------------------------------
+async def test_an_old_image_is_pulled_and_the_container_is_made_again_over_it(tmp_path):
+    d = FakeDocker(container="running")
+    d.age, d.current = 45.0, False
+    installer, *_ = make_installer(tmp_path, d)
+    installer._mark_managed()
+    await installer.ensure_up()
+    assert d.did == ["pull", "remove", "create"]
+
+
+async def test_a_recent_image_is_not_pulled_and_a_current_container_is_left_alone(tmp_path):
+    d = FakeDocker(container="running")
+    d.age, d.current = 3.0, True
+    installer, *_ = make_installer(tmp_path, d)
+    installer._mark_managed()
+    await installer.ensure_up()
+    assert d.did == []
+
+
+async def test_a_newer_image_that_is_already_here_only_remakes_the_container(tmp_path):
+    d = FakeDocker(container="running")
+    d.age, d.current = 3.0, False                                                    # pulled by someone else, the container still runs the old one
+    installer, *_ = make_installer(tmp_path, d)
+    installer._mark_managed()
+    await installer.ensure_up()
+    assert d.did == ["remove", "create"]
+
+
+async def test_an_old_image_is_tried_once_a_day_and_a_failed_download_leaves_the_container_running(tmp_path):
+    d = FakeDocker(container="running", pull_ok=False)
+    d.age, d.current = 45.0, True
+    installer, *_ = make_installer(tmp_path, d)
+    installer._mark_managed()
+    await installer.ensure_up()
+    assert d.did == ["pull"]                                                         # failed: the old container keeps running, nothing is removed
+    await installer.ensure_up()
+    assert d.did == ["pull"]                                                         # the same day: no second download attempt
+
+
+async def test_it_does_not_bring_back_a_container_the_person_removed_just_to_refresh_the_image(tmp_path):
+    d = FakeDocker(container="none")
+    d.age, d.current = 99.0, False
+    installer, *_ = make_installer(tmp_path, d)
+    installer._mark_managed()
+    await installer.ensure_up()
+    assert d.did == []
 
 
 # --- the routes --------------------------------------------------------------------------------------------------------------------------------

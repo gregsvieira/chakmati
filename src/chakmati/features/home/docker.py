@@ -6,16 +6,19 @@ published on this computer only (127.0.0.1:8123): nothing on the network can rea
 
 import asyncio
 import os
+import re
 import shutil
 import sys
 import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime, timezone
 from pathlib import Path
 
 CONTAINER = "chakmati-homeassistant"
 IMAGE = "ghcr.io/home-assistant/home-assistant:stable"
 HOST_PORT = 8123
 URL = f"http://localhost:{HOST_PORT}"
+STALE_IMAGE_DAYS = 30   # the image is "stable" but only changes when pulled: after this many days the Chakmati looks for a newer one
 IMAGE_SIZE_MB = 1000   # an estimate for the question "may I download?"; the real size depends on the day's image
 DOWNLOAD_PAGE = "https://www.docker.com/products/docker-desktop/"
 MAC_APP = "/Applications/Docker.app"
@@ -124,6 +127,27 @@ class DockerHome:
         code, out = await self._run([self.cli(), "inspect", "--format", '{{range .Mounts}}{{if eq .Destination "/config"}}{{.Source}}{{end}}{{end}}', CONTAINER], 15.0)
         source = out.strip() if code == 0 else ""
         return bool(source) and os.path.realpath(source) != os.path.realpath(self._dir)
+
+    async def image_age_days(self) -> float | None:
+        """How many days ago the image on this computer was built (None when there is no image or the answer is not understood)."""
+        code, out = await self._run([self.cli(), "image", "inspect", "--format", "{{.Created}}", IMAGE], 15.0)
+        if code != 0:
+            return None
+        # Docker prints RFC 3339 with nanoseconds ("2026-12-08T10:11:12.123456789Z"); the standard library takes at most microseconds
+        text = re.sub(r"(\.\d{6})\d+", r"\1", out.strip()).replace("Z", "+00:00")
+        try:
+            built = datetime.fromisoformat(text)
+        except ValueError:
+            return None
+        if built.tzinfo is None:
+            built = built.replace(tzinfo=timezone.utc)
+        return max(0.0, (datetime.now(timezone.utc) - built).total_seconds() / 86400)
+
+    async def runs_current_image(self) -> bool:
+        """True when the container was made from the image that is on this computer now (a newer pull leaves it on the old one until it is made again)."""
+        code, running = await self._run([self.cli(), "inspect", "--format", "{{.Image}}", CONTAINER], 15.0)
+        code2, local = await self._run([self.cli(), "image", "inspect", "--format", "{{.Id}}", IMAGE], 15.0)
+        return code == 0 and code2 == 0 and bool(running.strip()) and running.strip() == local.strip()
 
     async def remove(self) -> bool:
         code, _ = await self._run([self.cli(), "rm", "-f", CONTAINER], 60.0)
