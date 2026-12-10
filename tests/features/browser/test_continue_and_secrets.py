@@ -365,3 +365,49 @@ async def test_no_box_on_the_page_says_so(tmp_path):
     found = await s.fill_code("1")
     await s.close()
     assert found is False
+
+
+# --- the site turns the password box into plain text after the form was sent (Instagram does): it is still the password box -------------------------
+REVEALED = Snapshot("https://www.instagram.com/", "Instagram", "Log into Instagram",
+                    [{"id": 1, "tag": "input", "type": "text", "label": "Mobile number, username or email"},
+                     {"id": 2, "tag": "input", "type": "text", "label": "Password", "secret": True},
+                     {"id": 3, "tag": "div", "type": "", "label": "Log in"}])
+
+
+class RevealedSession(FormSession):
+    async def snapshot(self): return REVEALED
+
+
+async def test_a_password_box_turned_into_text_still_counts_for_login_and_for_the_retry_question(tmp_path):
+    asked, ask = answers_for({"outro_login": "não"})
+    session = RevealedSession()
+    out = await run(make(LLM(LOGIN, LOGIN), tmp_path, session, ask, steps=12))
+    assert asked == ["usuario", "senha", "outro_login"]        # before: the second login was refused in silence and nobody was asked
+    assert out == ["Parei: o site não aceitou o usuário e a senha. Confira os dados e peça de novo quando quiser."]
+    assert len(session.typed) == 2 and session.clicks == [3]
+
+
+async def test_done_is_not_believed_while_the_revealed_password_box_is_still_there(tmp_path):
+    asked, ask = answers_for({"outro_login": "não"})
+    out = await run(make(LLM(LOGIN, '{"action":"done","answer":"entrei"}'), tmp_path, RevealedSession(), ask, steps=12))
+    assert out[0].startswith("Parei: o site não aceitou") and asked[-1] == "outro_login"
+
+
+async def test_typing_nothing_is_refused_in_any_field_so_a_filled_box_is_never_wiped(tmp_path):
+    filled = Snapshot("https://x.test/", "x", "x", [{"id": 1, "tag": "input", "type": "text", "label": "gregovieira"}])   # a filled box is labelled by its value
+
+    class Filled(FormSession):
+        async def snapshot(self): return filled
+    session, llm = Filled(), LLM('{"action":"type","id":1,"text":""}', DONE)
+    await run(make(llm, tmp_path, session, None, steps=12), task="veja a página")
+    assert session.typed == [] and "texto vazio" in llm.prompts[1]
+
+
+@live
+async def test_the_snapshot_marks_a_secret_box_even_when_the_page_shows_its_text(page):
+    await _typed(page)
+    await page._page.click("#eye")
+    by = {e["label"]: e for e in (await page.snapshot()).elements}
+    assert by["user"]["secret"] is False
+    secret = next(e for e in (await page.snapshot()).elements if e["tag"] == "input" and e["type"] == "text" and e["label"] != "user")
+    assert secret["secret"] is True
