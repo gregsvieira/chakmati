@@ -20,4 +20,31 @@ async function updateEngineIfNeeded({ packaged, dataDir, appVersion, engineUp, s
   }
 }
 
-module.exports = { updateEngineIfNeeded };
+// An optional package the person turned on in Ajustes after the setup (the automatic browser): true when the engine copy does not have it yet. Only for the installed app
+// with a finished setup; a development run uses the repository's own environment.
+function extraMissing({ packaged, dataDir, extra, fs }) {
+  if (!packaged) return false;
+  const marker = readSetup({ dataDir, ...(fs ? { fs } : {}) });
+  if (!marker || marker.done !== true) return false;
+  return !(Array.isArray(marker.extras) ? marker.extras : []).includes(extra);
+}
+
+// At start, before the engine is up: installs the ONE package the settings asked for and the copy does not have, keeping the others as they were. It is only ever
+// the extra named by the caller (never every extra the settings imply), so nothing else is downloaded behind the person's back.
+async function installExtraIfNeeded({ packaged, dataDir, extra, engineUp, sync, notify = () => {}, fs }) {
+  if (engineUp || !extraMissing({ packaged, dataDir, extra, fs })) return 'skipped';
+  const marker = readSetup({ dataDir, ...(fs ? { fs } : {}) });
+  const extras = [...new Set([...(Array.isArray(marker.extras) ? marker.extras : []), extra])];
+  notify('Instalando o navegador automático. Leva um instante.');
+  try {
+    await sync(extras, () => {});
+    writeSetupDone({ dataDir, extras, ...(marker.appVersion ? { appVersion: marker.appVersion } : {}), ...(fs ? { fs } : {}) });
+    notify('Navegador automático instalado.');
+    return 'installed';
+  } catch {
+    notify('Não consegui instalar o navegador automático agora. Tente ligar de novo em Ajustes.');
+    return 'failed';
+  }
+}
+
+module.exports = { updateEngineIfNeeded, installExtraIfNeeded, extraMissing };

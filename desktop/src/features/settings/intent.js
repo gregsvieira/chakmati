@@ -24,6 +24,7 @@
     { key: 'home', re: /\b(casa inteligente|home assistant|alexa)\b/, name: 'a casa inteligente' },
     { key: 'whatsapp', re: /\bwhats\w*|\bzap\w*|\bwpp\b/, name: 'o WhatsApp' },
     { key: 'calendar', re: /\b(agenda|calendario)\b/, name: 'a agenda' },
+    { key: 'browser', re: /\bnavegador automatico\b|\bnavegar sozinho\b/, name: 'o navegador automático' },
     { key: 'research', re: /\b(pesquisa|pesquisar|buscar) (na )?(internet|web)\b|\bpesquisa na internet\b/, name: 'a pesquisa na internet' },
   ];
 

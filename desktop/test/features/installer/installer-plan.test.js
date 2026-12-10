@@ -21,7 +21,7 @@ test('nothing selected: only check Ollama and fetch the model for this computer'
 
 test('what was not chosen is written off, so nothing optional ends up on', () => {
   const p = plan(pc());
-  assert.deepEqual(p.baseline, { enhancedVoice: false, talk: false, home: false, documents: false, laya: false, still: true, glass: false, protect: false, cloudProvider: '', cloudModel: '', localModel: true });
+  assert.deepEqual(p.baseline, { enhancedVoice: false, talk: false, browser: false, home: false, documents: false, laya: false, still: true, glass: false, protect: false, cloudProvider: '', cloudModel: '', localModel: true });
 });
 
 test('chosen items become steps after the model, and leave the baseline', () => {
@@ -164,4 +164,18 @@ test('the microphone on a strong computer downloads the better speech model, and
   assert.equal(lighter.approval.sizeMb, 140);
   assert.match(lighter.approval.source, /"base"/);
   assert.ok(strong.totals.diskMb - plan(pc({ ramGb: 24, cores: 14 })).totals.diskMb >= 461);
+});
+
+test('choosing the automatic browser adds its step tied to the extras, turns the setting on and counts its size', () => {
+  const { buildPlan: build } = require('../../../src/features/installer/plan');
+  const hw = pc({ ramGb: 24, cores: 14 });
+  const withBrowser = build({ hw, verdict: verdict(hw), selected: ['browser'], engine: { packaged: true } });
+  const step = withBrowser.steps.find((s) => s.id === 'browser');
+  assert.deepEqual(step.settings, { browser: true });
+  assert.equal(step.requires, 'extras');
+  assert.deepEqual(withBrowser.steps.find((s) => s.id === 'extras').extras, ['browser']);
+  assert.match(step.approval.source, /Google Chrome/);
+  const without = build({ hw, verdict: verdict(hw), selected: [], engine: { packaged: true } });
+  assert.equal(without.baseline.browser, false);                                  // not chosen: written off
+  assert.ok(withBrowser.totals.diskMb > without.totals.diskMb);
 });

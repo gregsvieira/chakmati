@@ -11,6 +11,8 @@ const cases = [
   ['liga as animações', 'still', false, false],
   ['liga os emojis', 'speakEmojis', true, false],
   ['desliga a pesquisa na internet', 'research', false, false],
+  ['liga o navegador automático', 'browser', true, false],
+  ['desliga o navegador automático', 'browser', false, false],
   ['liga o whatsapp', 'whatsapp', true, false],
   ['desliga a agenda', 'calendar', false, false],
   ['liga o modo discreto', 'masked', true, true],

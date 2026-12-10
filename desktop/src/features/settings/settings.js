@@ -35,6 +35,7 @@ const DEFAULTS = Object.freeze({
   whatsapp: false,        // integrations the app switches on when it starts the engine itself
   calendar: false,
   research: true,         // answer questions that need the web by searching it
+  browser: false,         // the automatic browser: the Chakmati drives a Chrome of its own (its own profile, a visible window) to open and read pages; off by default, the installer offers it
   home: false,            // the smart house and the Alexa's music, through Home Assistant (connected from Ajustes)
   cloudProvider: '',      // '' | 'anthropic' | 'openai': the paid AI the person connected (its key lives in the system's store, never here); used first
   cloudModel: '',
@@ -63,6 +64,7 @@ function normalize(raw) {
   if (typeof r.whatsapp === 'boolean') s.whatsapp = r.whatsapp;
   if (typeof r.calendar === 'boolean') s.calendar = r.calendar;
   if (typeof r.research === 'boolean') s.research = r.research;
+  if (typeof r.browser === 'boolean') s.browser = r.browser;
   if (typeof r.home === 'boolean') s.home = r.home;
   if (r.cloudProvider === 'anthropic' || r.cloudProvider === 'openai') s.cloudProvider = r.cloudProvider;
   if (typeof r.cloudModel === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/.test(r.cloudModel)) s.cloudModel = r.cloudModel;
@@ -106,6 +108,7 @@ function engineEnv(settings, { searxng = false } = {}) {
     CHAKMATI_WHATSAPP_BACKEND: settings.whatsapp ? 'openwa' : 'off',
     CHAKMATI_CALENDAR_BACKEND: settings.calendar ? 'auto' : 'off',
     CHAKMATI_HOME_BACKEND: settings.home ? 'homeassistant' : 'off',
+    CHAKMATI_BROWSER_BACKEND: settings.browser ? 'chrome' : 'off',
     CHAKMATI_RESEARCH_SCORER: settings.laya ? 'laya' : 'keepall',
   };
 }

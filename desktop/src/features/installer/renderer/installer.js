@@ -83,7 +83,7 @@ const GROUPS = [
   { title: 'Voz', ids: ['voice', 'talk'] },
   { title: 'Modelos extras', ids: ['reasoning', 'laya'] },
   { title: 'Arquivos', ids: ['files'] },
-  { title: 'Integrações', ids: ['whatsapp', 'homeInstall'] },   // 'home' (I already have a Home Assistant) is not offered: the house step finds the one on the network first
+  { title: 'Integrações', ids: ['whatsapp', 'homeInstall', 'browser'] },   // 'home' (I already have a Home Assistant) is not offered: the house step finds the one on the network first
   { title: 'Aparência e privacidade', ids: ['animations', 'glass', 'hideShare'] },
 ];
 // What comes flagged: the recommended integrations. They are the person's to unflag; WhatsApp still asks for the notice about the number being blocked first.

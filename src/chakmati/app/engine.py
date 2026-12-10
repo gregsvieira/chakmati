@@ -50,7 +50,7 @@ CONFIRM_SECONDS = 30.0
 COMPUTER_OFF = "As ações no computador estão desativadas neste motor."
 HOME_OFF = "A casa inteligente está desativada. Configure o Home Assistant (CHAKMATI_HOME_BACKEND=homeassistant, URL e token)."
 BROWSER_OFF = ("O navegador automático do Chakmati não está ligado, então não consigo navegar sozinho. Para abrir uma página no SEU navegador, diga o endereço ou o nome do site, "
-               "por exemplo: \"abre https://www.stremio.com/downloads\". (Para ligar o navegador automático: CHAKMATI_BROWSER_BACKEND=chrome e uv sync --extra browser.)")
+               "por exemplo: \"abre https://www.stremio.com/downloads\". (Para ligar o navegador automático: em Ajustes, \"Navegador automático\" (precisa do Google Chrome instalado); rodando pelo código: CHAKMATI_BROWSER_BACKEND=chrome e uv sync --extra browser.)")
 FILES_OFF = "Os arquivos anexados não estão disponíveis neste motor."
 AUTOMATION_OFF = "As automações estão desativadas neste motor."
 

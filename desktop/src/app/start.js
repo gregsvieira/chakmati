@@ -61,6 +61,14 @@ if (!app.requestSingleInstanceLock()) {
         sync: engineSync.makeSync({ resourcesPath: process.resourcesPath, dataDir: app.getPath('userData') }),
         notify: (text) => require('../features/widget').mood.localNotice(text),
       });
+      // the automatic browser was turned on in Ajustes and this copy of the engine does not have its package yet (the engine is not up here)
+      if (ctx.settings.browser) {
+        await engineUpgrade.installExtraIfNeeded({
+          packaged: app.isPackaged, dataDir: app.getPath('userData'), extra: 'browser', engineUp: false,
+          sync: engineSync.makeSync({ resourcesPath: process.resourcesPath, dataDir: app.getPath('userData') }),
+          notify: (text) => require('../features/widget').mood.localNotice(text),
+        });
+      }
       await engineService.startEngine();
     }
     await voiceService.refreshVoiceStatus();

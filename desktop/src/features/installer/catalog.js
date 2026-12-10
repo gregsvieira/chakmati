@@ -22,12 +22,13 @@ const REASONING = Object.freeze([
 // Measured on macOS arm64 with `uv sync --frozen --no-dev --no-editable` (MB installed; the downloads are smaller):
 // base 124 + uv's managed Python 65; each extra on top of the base (the two together share packages).
 // Laya (not measured: an estimate, it brings PyTorch and transformers; its own weights are fetched on first use).
-const ENGINE = Object.freeze({ baseMb: 189, extraMb: Object.freeze({ voice: 198, listen: 183, both: 228, laya: 1500, documents: 40 }) });
+// The automatic browser (Playwright and its driver) is an estimate too: it uses the Chrome that is already on the computer, so no browser is downloaded.
+const ENGINE = Object.freeze({ baseMb: 189, extraMb: Object.freeze({ voice: 198, listen: 183, both: 228, laya: 1500, documents: 40, browser: 150 }) });
 
 function extrasSizeMb(extras) {
   const speech = extras.filter((e) => e === 'voice' || e === 'listen');
   const speechMb = !speech.length ? 0 : speech.length === 2 ? ENGINE.extraMb.both : ENGINE.extraMb[speech[0]];
-  return speechMb + (extras.includes('laya') ? ENGINE.extraMb.laya : 0) + (extras.includes('documents') ? ENGINE.extraMb.documents : 0);
+  return speechMb + (extras.includes('laya') ? ENGINE.extraMb.laya : 0) + (extras.includes('documents') ? ENGINE.extraMb.documents : 0) + (extras.includes('browser') ? ENGINE.extraMb.browser : 0);
 }
 
 // The microphone item on a computer that runs the better speech model ("small", 461 MB on disk; the memory is an estimate, not a measurement).
@@ -46,6 +47,12 @@ const OPTIONS = Object.freeze([
     description: 'O microfone fica ouvindo as frases de chamada e os comandos. Reconhecimento de voz local; o modelo (leve ou melhor) é escolhido pelo seu computador.',
     settings: { talk: true, hear: true }, offSettings: { talk: false },
     approval: { source: 'Hugging Face (modelo Whisper "base", baixado no primeiro uso)', sizeMb: 140 },   // on a strong computer it is "small": see TALK_SMALL
+  },
+  {
+    id: 'browser', label: 'Navegador automático (abrir e ler páginas por você)', platforms: ALL, extra: 'browser', diskMb: 150, ramMb: 400,   // the memory is an estimate: a Chrome window of its own
+    description: 'O Chakmati abre uma janela do Google Chrome só dele (sem os seus logins; você entra nos sites ali) para abrir páginas, ler e clicar, sempre mostrando o que faz. Precisa do Google Chrome instalado no computador.',
+    settings: { browser: true }, offSettings: { browser: false },
+    approval: { source: 'pypi.org (Playwright, pelo uv que vem no instalador); usa o Google Chrome que já está instalado', sizeMb: 150 },
   },
   {
     id: 'files', label: 'Perguntar e resumir arquivos (PDF, Word, Excel, PowerPoint)', platforms: ALL, extra: 'documents', diskMb: 40, ramMb: 40,

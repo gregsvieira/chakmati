@@ -81,3 +81,44 @@ test('a failed sync is said, the old engine is used, and the marker keeps the ol
   assert.equal(readSetup({ dataDir: dir }).appVersion, '0.2.6');
   assert.match(log.notes[log.notes.length - 1], /não consegui/i);
 });
+
+// --- the automatic browser turned on after the setup ---------------------------------------------------------------------------------------------------
+const { installExtraIfNeeded, extraMissing } = require('../../../src/features/installer/upgrade');
+
+test('a package the engine copy lacks is missing only for the installed app with a finished setup', () => {
+  const dir = tmp();
+  writeSetupDone({ dataDir: dir, extras: ['voice'], appVersion: '0.2.17' });
+  assert.equal(extraMissing({ packaged: true, dataDir: dir, extra: 'browser' }), true);
+  assert.equal(extraMissing({ packaged: true, dataDir: dir, extra: 'voice' }), false);
+  assert.equal(extraMissing({ packaged: false, dataDir: dir, extra: 'browser' }), false);          // a development run uses the repository's environment
+  assert.equal(extraMissing({ packaged: true, dataDir: tmp(), extra: 'browser' }), false);         // no finished setup: the wizard decides, not this
+});
+
+test('it installs the one package asked for, keeps the other extras and the version of the marker, and says so', async () => {
+  const dir = tmp();
+  writeSetupDone({ dataDir: dir, extras: ['voice', 'listen'], appVersion: '0.2.17' });
+  const calls = []; const said = [];
+  const out = await installExtraIfNeeded({ packaged: true, dataDir: dir, extra: 'browser', engineUp: false, sync: async (extras, _p, opts) => { calls.push([extras, opts]); }, notify: (t) => said.push(t) });
+  assert.equal(out, 'installed');
+  assert.deepEqual(calls[0][0], ['voice', 'listen', 'browser']);
+  assert.equal(calls[0][1], undefined);                                                           // not a reinstall of the engine's own code
+  assert.deepEqual(readSetup({ dataDir: dir }), { done: true, extras: ['voice', 'listen', 'browser'], appVersion: '0.2.17' });
+  assert.equal(said.length, 2);
+});
+
+test('nothing is installed when the engine is up, the package is there, or it is a development run; a failure is said and the marker is left as it was', async () => {
+  const dir = tmp();
+  writeSetupDone({ dataDir: dir, extras: ['browser'], appVersion: '0.2.17' });
+  let ran = 0;
+  const sync = async () => { ran += 1; };
+  assert.equal(await installExtraIfNeeded({ packaged: true, dataDir: dir, extra: 'browser', engineUp: false, sync }), 'skipped');
+  const other = tmp(); writeSetupDone({ dataDir: other, extras: [], appVersion: '0.2.17' });
+  assert.equal(await installExtraIfNeeded({ packaged: true, dataDir: other, extra: 'browser', engineUp: true, sync }), 'skipped');
+  assert.equal(await installExtraIfNeeded({ packaged: false, dataDir: other, extra: 'browser', engineUp: false, sync }), 'skipped');
+  assert.equal(ran, 0);
+  const said = [];
+  const failed = await installExtraIfNeeded({ packaged: true, dataDir: other, extra: 'browser', engineUp: false, sync: async () => { throw new Error('sem rede'); }, notify: (t) => said.push(t) });
+  assert.equal(failed, 'failed');
+  assert.deepEqual(readSetup({ dataDir: other }).extras, []);
+  assert.match(said.at(-1), /Não consegui instalar/);
+});
