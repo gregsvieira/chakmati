@@ -6,6 +6,7 @@ no saved logins or history are reachable, and a Chrome that is already open does
 
 import asyncio
 import ipaddress
+import json
 import os
 import re
 import socket
@@ -20,8 +21,17 @@ MAX_TEXT = 4500
 MAX_ELEMENTS = 60
 
 # Marks what can be clicked or typed into with a number and returns a compact description of the page.
+# What holds a secret: every password field, any field the agent typed a secret into (marked when it was typed), and any field that says it is a password
+# by its name, autocomplete or label: a page may turn the field into plain text with the "show" eye, or build a new one when it does.
+SECRET_SELECTOR = ", ".join([
+    "input[type=password]", "[data-chk-secret]",
+    "input[autocomplete*=password i]", "input[name*=pass i]", "input[id*=pass i]",
+    "input[aria-label*=password i]", "input[aria-label*=senha i]", "input[placeholder*=password i]", "input[placeholder*=senha i]",
+])
+
 _SNAPSHOT_JS = """
 (max) => {
+  const SECRET = __SECRET__;
   document.querySelectorAll('[data-ck]').forEach((e) => e.removeAttribute('data-ck'));
   const cands = [];
   const sel = 'a[href],button,input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=textbox],[role=radio],[role=checkbox],[role=option],[role=tab],[contenteditable=true],label,[onclick],[tabindex]:not([tabindex="-1"])';
@@ -54,14 +64,15 @@ _SNAPSHOT_JS = """
     const chrome = !!el.closest('header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]');
     const rank = (inView ? (overlay ? 2 : chrome ? 1 : 0) : 3 + (chrome ? 1 : 0));   // banners on the screen still come before what is below: they have to be closable
     const own = found.labels && found.labels[0] ? found.labels[0].innerText : '';
-    const label = (el.getAttribute('aria-label') || el.innerText || el.value || own || (found.type === 'checkbox' || found.type === 'radio' ? (el.innerText || (found.parentElement ? found.parentElement.innerText : '')) : '') || el.placeholder || el.getAttribute('title') || el.getAttribute('name') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
+    const secretBox = el.matches(SECRET) || found.matches(SECRET);   // a password, or a field a secret was typed into (the eye turns it into text): its value is never read
+    const label = (el.getAttribute('aria-label') || el.innerText || (secretBox ? '' : el.value) || own || (found.type === 'checkbox' || found.type === 'radio' ? (el.innerText || (found.parentElement ? found.parentElement.innerText : '')) : '') || el.placeholder || el.getAttribute('title') || el.getAttribute('name') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
     cands.push({ el, rank, order: cands.length, tag: found.tagName.toLowerCase(), type: found.getAttribute('type') || '', label, overlay, cls: String((el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className) || '').slice(0, 80) });
   }
   cands.sort((x, y) => x.rank - y.rank || x.order - y.order);
   const out = cands.slice(0, max).map((c, i) => { c.el.setAttribute('data-ck', String(i + 1)); return { id: i + 1, tag: c.tag, type: c.type, label: c.label, overlay: c.overlay, cls: c.cls }; });
   return { elements: out, text: (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').trim() };
 }
-"""
+""".replace("__SECRET__", json.dumps(SECRET_SELECTOR))
 
 
 @dataclass(frozen=True)
@@ -241,6 +252,8 @@ class PlaywrightSession:
         box = self._page.locator(f'[data-ck="{int(ident)}"]').first
         if (await box.get_attribute("type") or "").lower() == "password" and not secret:
             raise BrowserError("uma senha só é digitada se você me der: eu pergunto na conversa")
+        if secret:  # marked before it is filled: from then on no picture shows it and the model never reads it, even if the page shows the text
+            await box.evaluate("e => e.setAttribute('data-chk-secret', '1')")
         await box.fill(text, timeout=8_000)
         if submit:
             await box.press("Enter")
@@ -271,4 +284,5 @@ class PlaywrightSession:
                 await self._settle(navigating=True)
 
     async def screenshot(self) -> bytes:
-        return await self._page.screenshot(type="jpeg", quality=60)
+        # secret fields are painted over: the picture is kept on disk and shown in the panel, and a password must not be in it (not even when the page shows it as text)
+        return await self._page.screenshot(type="jpeg", quality=60, mask=[self._page.locator(SECRET_SELECTOR)], mask_color="#1c1c1c")
