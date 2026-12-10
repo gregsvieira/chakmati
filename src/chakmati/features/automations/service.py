@@ -9,7 +9,7 @@ from pathlib import Path
 
 from chakmati.shared.approvals import Action, ActionStore, ApprovalService
 from chakmati.shared.voice.tts import VoiceError
-from chakmati.features.automations.audio import wav_to_ogg_opus
+from chakmati.shared.voice.audio import wav_to_ogg_opus
 from chakmati.features.automations.models import Spec, describe, parse_spec
 from chakmati.features.automations.store import AutomationStore
 

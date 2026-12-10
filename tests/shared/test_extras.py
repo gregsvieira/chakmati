@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from chakmati.shared import extras
 from chakmati.app.api import create_app
 from chakmati.shared.approvals import ActionStore
-from chakmati.features.automations.audio import wav_to_ogg_opus
+from chakmati.shared.voice.audio import wav_to_ogg_opus
 from chakmati.features.automations.models import parse_spec
 from chakmati.features.automations.service import AutomationError, AutomationService
 from chakmati.features.automations.store import AutomationStore
@@ -65,7 +65,7 @@ def test_the_engine_modules_import_without_the_optional_packages():
     code = (
         "import sys\n"
         "for m in ('av', 'faster_whisper', 'piper', 'numpy', 'onnxruntime'): sys.modules[m] = None\n"
-        "import chakmati.app.api, chakmati.main, chakmati.shared.voice.stt, chakmati.shared.voice.tts, chakmati.features.automations.audio, chakmati.features.automations.service\n"
+        "import chakmati.app.api, chakmati.main, chakmati.shared.voice.stt, chakmati.shared.voice.tts, chakmati.shared.voice.audio, chakmati.features.automations.service\n"
         "print('ok')\n"
     )
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)

@@ -8,7 +8,7 @@ import pytest
 av = pytest.importorskip("av", reason="needs the voice extra (uv sync --extra voice)")
 
 from chakmati.shared.approvals import ActionStore  # noqa: E402
-from chakmati.features.automations.audio import wav_to_ogg_opus
+from chakmati.shared.voice.audio import wav_to_ogg_opus
 from chakmati.features.automations.models import SpecError, parse_spec
 from chakmati.features.automations.service import AutomationError, AutomationService
 from chakmati.features.automations.store import AutomationStore

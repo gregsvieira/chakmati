@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from pathlib import Path
 
 import httpx
 import uvicorn
@@ -99,6 +100,8 @@ def build_app(settings: Settings | None = None) -> FastAPI:
     calendar = build_calendar(s, actions)
     whatsapp = build_whatsapp(s, actions)
     voice = VoiceSynth(VoiceStore(s.voices_dir))
+    if whatsapp is not None:
+        whatsapp.attach_voice(voice, Path(s.automations_dir) / "sends")   # a voice note sent on the spot, made with the same voice
     computer_service = ComputerService(s.workspace, actions)
     home_service = home_bot = home_link = None
     home_auth = HomeAuth(s.home_auth_file, s.home_token_file, s.home_url)
