@@ -293,3 +293,34 @@ def test_the_intent_carries_a_period_only_when_it_is_one_we_know():
     assert parse_intent('{"action":"summarize","contact":"a","period":"today"}').period == "today"
     assert parse_intent('{"action":"summarize","contact":"a","period":"last year"}').period is None
     assert parse_intent('{"action":"summarize","contact":"a"}').period is None
+
+
+# ----------------------------------------------------------------------------- "send an audio": only text can be sent, and it must not be sent as a text that says "audio"
+@pytest.mark.parametrize("request_text", [
+    'envie um áudio ao João dizendo "chego em 10 min"',
+    "manda um audio pro João: chego em 10 min",
+    "mande uma nota de voz para a Maria",
+    "envia uma mensagem de voz pro João",
+])
+async def test_a_request_to_send_an_audio_is_refused_clearly_and_proposes_nothing(request_text):
+    a, _, svc = make('{"action":"send","contact":"joão","text":"chego em 10 min (audio)"}')
+    out = await a.handle(request_text)
+    assert svc.proposed == []                                   # no text with the word audio is proposed
+    assert "áudio" in out and "texto" in out and "Aguardando" not in out
+
+
+@pytest.mark.parametrize("request_text", [
+    "manda pro João: ouve o áudio que eu te mandei",       # the word is in the message, not in the request
+    "manda pro João: nota de voz amanhã",
+    "manda pro João: chego em 10 min",
+])
+async def test_the_word_audio_inside_the_message_is_just_text(request_text):
+    a, _, svc = make('{"action":"send","contact":"joão","text":"ouve o áudio que eu te mandei"}')
+    await a.handle(request_text)
+    assert len(svc.proposed) == 1
+
+
+async def test_reading_about_an_audio_is_not_a_request_to_send_one():
+    a, _, svc = make('{"action":"read","contact":"joão"}', FakeService(messages=msgs("oi")))
+    out = await a.handle("o que o João disse no áudio?")
+    assert "oi" in out and svc.proposed == []
