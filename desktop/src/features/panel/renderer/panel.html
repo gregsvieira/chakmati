@@ -68,6 +68,10 @@
             <p class="empty" id="house-empty">Nenhum aparelho de música apareceu ainda.</p>
             <div id="house-list"></div>
             <p class="hint" id="house-note" role="status" hidden></p>
+            <div id="house-relink" hidden>
+              <p class="empty">A Alexa está conectada, mas nenhuma caixa de som responde agora. Pode ser a Amazon recusando ou instável; se durar, é preciso entrar de novo na conta.</p>
+              <button type="button" id="house-relink-btn" class="primary">Reconectar a Alexa</button>
+            </div>
             <div id="house-reconnect" hidden>
               <p class="empty">A casa foi desconectada: o Home Assistant não aceita mais o acesso que o Chakmati tinha.</p>
               <button type="button" id="house-reconnect-btn" class="primary">Reconectar</button>
@@ -329,7 +333,7 @@
           <p class="hint">Guarde essa senha: você vai usá-la para entrar no Home Assistant (usuário: chakmati). O Chakmati não a guarda.</p>
         </div>
         <div id="hm-alexa" hidden>
-          <p>Agora vamos ligar a sua Alexa. Digite o e-mail e a senha da sua conta Amazon e o código de verificação em duas etapas (o que aparece agora no seu aplicativo autenticador).</p>
+          <p>Agora vamos ligar a sua Alexa. Digite o e-mail e a senha da sua conta Amazon e o código de verificação em duas etapas (o que aparece agora no seu aplicativo autenticador). Se já existe uma conexão da Alexa que não está funcionando, ela é trocada por esta; uma que funciona nunca é mexida.</p>
           <input type="text" id="hm-email" maxlength="254" placeholder="E-mail da conta Amazon" aria-label="E-mail da conta Amazon" autocomplete="username" inputmode="email">
           <input type="password" id="hm-alexa-password" maxlength="256" placeholder="Senha da conta Amazon" aria-label="Senha da conta Amazon" autocomplete="current-password">
           <input type="text" id="hm-code" maxlength="12" placeholder="Código de verificação (6 números)" aria-label="Código de verificação em duas etapas" autocomplete="one-time-code" inputmode="numeric">

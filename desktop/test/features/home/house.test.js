@@ -94,3 +94,17 @@ test('when Home Assistant refuses the stored access the section stays, says so a
   assert.match(js, /e\.textContent = 'desconectada'/);
   assert.match(js, /const onScreen = \(\) => connected\(\)/);   // and it still reads the speakers only when connected
 });
+
+test('when the speakers are listed but none answers, the section and Ajustes offer to link the Alexa again', () => {
+  const html = read('features', 'panel', 'renderer', 'panel.html');
+  const house = read('features', 'home', 'renderer', 'house.js');
+  const home = read('features', 'home', 'renderer', 'home.js');
+  assert.match(html, /<div id="house-relink" hidden>[\s\S]*id="house-relink-btn"[\s\S]*Reconectar a Alexa/);
+  assert.match(house, /h\.connected && h\.alexa_unavailable/);
+  assert.match(house, /\$\('house-relink'\)\.hidden = !alexaDown\(\)/);
+  assert.match(house, /\$\('house-relink-btn'\)\.addEventListener\('click', \(\) => \$\('home-alexa'\)\.click\(\)\)/);   // the same login as the button in Ajustes
+  assert.match(home, /home\.connected && home\.alexa_unavailable/);
+  assert.match(home, /\(!\(home\.players \|\| \[\]\)\.length \|\| stuck\)/);       // still shown with no speaker, and now also when none answers
+  assert.match(home, /stuck \? 'Reconectar a Alexa' : 'Conectar a Alexa'/);
+  assert.match(html, /uma que funciona nunca é mexida/);                                       // the person is told what the login does to an existing link
+});

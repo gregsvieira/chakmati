@@ -43,6 +43,8 @@
   const connected = () => !!(P.state && P.state.overview && P.state.overview.home && P.state.overview.home.connected);
   // connected once, and now Home Assistant refuses the stored access: the section stays, with the way to connect again, instead of vanishing
   const needsReconnect = () => { const h = (P.state && P.state.overview && P.state.overview.home) || {}; return !!(h.configured && !h.connected && h.needs_reconnect); };
+  // the Alexa is linked and its speakers are listed, but none answers: the saved link does not work, and linking again is the fix
+  const alexaDown = () => { const h = (P.state && P.state.overview && P.state.overview.home) || {}; return !!(h.connected && h.alexa_unavailable); };
   const onScreen = () => connected() && !document.hidden && P.state.panelOpen !== false && !$('house').hidden && !$('house').dataset.collapsed;
   const word = { playing: 'tocando', paused: 'pausado', idle: 'parado', unavailable: 'sem informação agora', standby: 'em espera' };
 
@@ -137,13 +139,16 @@
     const lost = !on && needsReconnect();
     $('house').hidden = !(on || lost);
     $('house-reconnect').hidden = !lost;
+    if (!on) $('house-relink').hidden = true;
     for (const id of ['house-empty', 'house-list', 'house-note']) if (lost) $(id).hidden = true; else if (id === 'house-list') $(id).hidden = false;
     if (!on) { players = []; if (lost) hint(); return; }
+    $('house-relink').hidden = !alexaDown();
     hint();
     if (!players.length) refresh();
   }
 
   P.inits.push(function () {
+    $('house-relink-btn').addEventListener('click', () => $('home-alexa').click());   // the same login as the button in Ajustes
     $('house-reconnect-btn').addEventListener('click', () => $('home-open').click());   // the same way as the button in Ajustes
     // while it is on screen and open, the speakers are read now and then: the song changes by itself
     timer = setInterval(() => { if (onScreen()) refresh(); }, 6000);

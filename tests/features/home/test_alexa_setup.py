@@ -49,6 +49,8 @@ class FakeHA:
             return httpx.Response(200, json=self.after)
         if request.method == "GET" and path == "/api/config/config_entries/entry":
             return httpx.Response(200, json=[{"domain": DOMAIN, **self.entry}] if self.entry else [])
+        if request.method == "DELETE" and path.startswith("/api/config/config_entries/entry/"):
+            return httpx.Response(200, json={"require_restart": False})
         if request.method == "DELETE":
             return httpx.Response(200, json={"message": "Flow aborted"})
         return httpx.Response(404)
@@ -74,8 +76,9 @@ async def test_it_starts_the_setup_with_the_three_fields_the_integration_asks_fo
     setup, ha, _ = make(tmp_path)
     out = await setup.start(" maria@exemplo.com ", "senha-da-amazon", "123 456")
     assert out == {"state": "login", "message": "Entrando na sua conta Amazon…"}
-    assert ha.calls[0] == ("POST", FLOW, {"handler": "alexa_devices", "show_advanced_options": False})
-    assert ha.calls[1][2] == {"username": "maria@exemplo.com", "password": "senha-da-amazon", "code": "123456"}
+    posts = [c for c in ha.calls if c[0] == "POST"]
+    assert posts[0] == ("POST", FLOW, {"handler": "alexa_devices", "show_advanced_options": False})
+    assert posts[1][2] == {"username": "maria@exemplo.com", "password": "senha-da-amazon", "code": "123456"}
 
 
 async def test_nothing_of_the_credentials_stays_in_the_chakmati(tmp_path):
@@ -159,7 +162,8 @@ async def test_waiting_only_reads_the_setup_and_never_sends_to_it(tmp_path):
     await setup.start("a@b.co", "senha", "123456")
     for _ in range(3):
         await setup.status()
-    after_start = ha.calls[2:]
+    sent = max(i for i, c in enumerate(ha.calls) if c[0] == "POST")      # the credentials were the last thing sent
+    after_start = ha.calls[sent + 1:]
     assert after_start and all(c[0] == "GET" and c[1] == f"{FLOW}/01ABC" for c in after_start)   # a POST there (even an empty one) would reset the sign-in
 
 
@@ -273,3 +277,49 @@ def test_a_refusal_is_a_sentence_with_a_400(tmp_path):
     assert bad.status_code == 400 and "código" in bad.json()["detail"]
     assert client.post("/home/alexa", json={"email": "a@b.co", "password": "", "code": "123456"}, headers=UI).status_code == 422
     assert client.post("/home/alexa", json={"email": "a@b.co", "password": "x"}, headers=UI).status_code == 422     # the code is required
+
+
+# ----------------------------------------------------------------------------- linking again when the saved link does not work
+ENTRY_URL = "/api/config/config_entries/entry/E1"
+
+
+def entry(state, reason=""):
+    return {"entry_id": "E1", "state": state, "reason": reason}
+
+
+@pytest.mark.parametrize("state", ["setup_retry", "setup_error", "not_loaded", "setup_in_progress"])
+async def test_a_saved_link_that_does_not_work_is_removed_before_signing_in_again(tmp_path, state):
+    setup, ha, _ = make(tmp_path, FakeHA(entry=entry(state, "Service Unavailable")))
+    await setup.start("a@b.co", "senha", "123456")
+    order = [(m, p) for m, p, _ in ha.calls if p == ENTRY_URL or (m == "POST" and p == FLOW)]
+    assert order == [("DELETE", ENTRY_URL), ("POST", FLOW)]      # without this Home Assistant answers "already configured" and nothing is linked again
+
+
+async def test_a_link_that_works_is_never_removed(tmp_path):
+    setup, ha, _ = make(tmp_path, FakeHA(entry=entry("loaded")))
+    await setup.start("a@b.co", "senha", "123456")
+    assert not [c for c in ha.calls if c[0] == "DELETE" and c[1] == ENTRY_URL]
+
+
+async def test_with_no_saved_link_nothing_is_removed(tmp_path):
+    setup, ha, _ = make(tmp_path, FakeHA())
+    await setup.start("a@b.co", "senha", "123456")
+    assert not [c for c in ha.calls if c[0] == "DELETE" and c[1].startswith("/api/config/config_entries/entry/")]
+
+
+async def test_the_status_says_when_every_speaker_is_unavailable(tmp_path):
+    def states(rows):
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json=[{"entity_id": f"media_player.{n}", "state": s, "attributes": {"friendly_name": n}} for n, s in rows])
+        return handler
+
+    async def status_for(rows):
+        auth = HomeAuth(str(tmp_path / "auth.json"))
+        auth.save(HA, "ACCESS", "REFRESH", 1800, "http://127.0.0.1:8765/")
+        link = HomeLink(auth, HomeAssistantClient(auth=auth, transport=httpx.MockTransport(states(rows))), httpx.AsyncClient())
+        return await link.status()
+
+    assert (await status_for([("echo", "unavailable")]))["alexa_unavailable"] is True
+    assert (await status_for([("echo", "unavailable"), ("sala", "unavailable")]))["alexa_unavailable"] is True
+    assert (await status_for([("echo", "unavailable"), ("sala", "playing")]))["alexa_unavailable"] is False
+    assert (await status_for([]))["alexa_unavailable"] is False                       # no speaker at all is the other case ("Conectar a Alexa")

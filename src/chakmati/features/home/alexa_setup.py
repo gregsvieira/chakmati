@@ -77,6 +77,7 @@ class AlexaSetup:
         if not _CODE.match(code):
             raise HomeError("o código tem 6 números (o da verificação em duas etapas da Amazon)")
         await self.cancel()
+        await self._drop_broken_link()
         try:
             first = await self._call("POST", FLOW, {"handler": DOMAIN, "show_advanced_options": False})
         except HomeError as exc:
@@ -95,6 +96,14 @@ class AlexaSetup:
         finally:
             del password, code   # the Chakmati keeps nothing of them
         return self._read(second)
+
+    async def _drop_broken_link(self) -> None:
+        """A saved link that is not loaded (Amazon said "unavailable" and Home Assistant keeps retrying, or it failed) is removed before signing in again:
+        otherwise Home Assistant answers "already configured" and nothing is linked anew. A link that works is never touched."""
+        entries = await self._call("GET", "/api/config/config_entries/entry?domain=" + DOMAIN)
+        entry = next((e for e in entries if isinstance(e, dict) and e.get("domain") == DOMAIN), None) if isinstance(entries, list) else None
+        if entry and entry.get("entry_id") and entry.get("state") != "loaded":
+            await self._call("DELETE", f"/api/config/config_entries/entry/{entry['entry_id']}")
 
     def _read(self, step: dict) -> dict:
         """Turns what Home Assistant answered into the status."""
