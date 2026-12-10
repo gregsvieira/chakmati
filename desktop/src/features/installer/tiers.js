@@ -57,6 +57,14 @@ function reasoningFor(hw) {
   return REASONING.find((m) => hw.ramGb >= m.minRamGb && (hw.freeDiskGb === null || hw.freeDiskGb >= (m.diskMb / 1024) + 8)) || null;
 }
 
+// The speech-recognition model (Whisper) for this computer: "small" where there is plenty (the bar the microphone was already suggested at: 16 GB and 6 cores),
+// "base" on a standard one, and null where the microphone is not suggested at all. The limits are estimates, not measurements (see the top of this file).
+function speechModel(hw) {
+  if (hw.ramGb >= LIMITS.fullRamGb && hw.cores >= LIMITS.talkCores) return 'small';
+  if (hw.ramGb >= LIMITS.standardRamGb) return 'base';
+  return null;
+}
+
 // Only labels: nothing is ever pre-selected from this.
 function suggestions(hw, level) {
   if (level === 'unsupported') return { files: false, reasoning: false, voice: false, talk: false, whatsapp: false, animations: false, glass: false, hideShare: false };
@@ -64,7 +72,7 @@ function suggestions(hw, level) {
     files: level !== 'light',   // it costs almost nothing, but on the lightest model a long file is slow to summarise
     reasoning: reasoningFor(hw) !== null,
     voice: hw.ramGb >= LIMITS.standardRamGb,
-    talk: hw.ramGb >= LIMITS.fullRamGb && hw.cores >= LIMITS.talkCores,
+    talk: speechModel(hw) !== null,
     whatsapp: hw.ramGb >= LIMITS.fullRamGb && hw.freeDiskGb !== null && hw.freeDiskGb >= LIMITS.whatsappFreeDiskGb,
     animations: level === 'standard' || level === 'full', // they cost memory: only suggested where there is plenty
     glass: level === 'standard' || level === 'full',
@@ -75,11 +83,14 @@ function suggestions(hw, level) {
 // A sentence per item that deserves one for this computer: whether the item is recommended here, and why. Shown under the item.
 function notes(hw, level) {
   if (level === 'unsupported') return {};
+  const speech = speechModel(hw);
   return {
+    ...(speech === 'small' ? { talk: 'Recomendado: este computador aguenta o modelo de voz melhor ("small", cerca de 460 MB), que acerta bem mais nomes de pessoas e de músicas.' } : {}),
+    ...(speech === 'base' ? { talk: 'Neste computador usa o modelo de voz leve ("base", cerca de 140 MB): entende bem comandos curtos, mas erra mais nomes de pessoas e de músicas.' } : {}),
     files: level === 'light'
       ? 'Neste computador é opcional: o modelo leve responde bem sobre um trecho do arquivo, mas resumir um arquivo longo demora e pode sair incompleto.'
       : 'Recomendado: ocupa pouco espaço e memória, e este computador aguenta resumir e responder sobre arquivos.',
   };
 }
 
-module.exports = { LIMITS, MODEL_BY_LEVEL, verdict, suggestions, notes, reasoningFor };
+module.exports = { LIMITS, MODEL_BY_LEVEL, verdict, suggestions, notes, reasoningFor, speechModel };

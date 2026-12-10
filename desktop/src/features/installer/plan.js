@@ -1,7 +1,7 @@
 'use strict';
 // Turns "this computer + what the person ticked" into the list of things to do. Pure: it changes nothing and downloads nothing.
-const { CORE, ENGINE, MODELS, OPTIONS, extrasSizeMb } = require('./catalog');
-const { LIMITS, reasoningFor } = require('./tiers');
+const { CORE, ENGINE, MODELS, OPTIONS, TALK_SMALL, extrasSizeMb } = require('./catalog');
+const { LIMITS, reasoningFor, speechModel } = require('./tiers');
 const { PERSONALITIES, PERSONALITY_NAMES, PRONOUNS, PRONOUN_NAMES } = require('../settings').settings; // the pure part of the feature: the plan never needs electron
 
 const { PROVIDERS, validProvider, validModel } = require('../engine').cloudKey;
@@ -50,7 +50,8 @@ function buildPlan({ hw, verdict, selected = [], engine = null, profile = null, 
   const cloudLine = cloudStep(cloud);
   const useLocal = !cloudLine || cloudLine.local;   // the local model is installed unless the person chose to run only on the paid AI
   const model = MODELS.find((m) => m.id === verdict.model);
-  const picked = OPTIONS.filter((o) => chosen.has(o.id));
+  // the microphone downloads the better speech model on a computer that runs it, so its size and its approval say so
+  const picked = OPTIONS.filter((o) => chosen.has(o.id)).map((o) => (o.id === 'talk' && speechModel(hw) === 'small' ? { ...o, ...TALK_SMALL } : o));
   const thinker = chosen.has('reasoning') ? reasoningFor(hw) : null;
   if (chosen.has('reasoning') && !thinker) throw new Error('Este computador não tem memória ou espaço para o modelo de raciocínio.');
 

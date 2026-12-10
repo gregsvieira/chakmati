@@ -6,4 +6,6 @@ module.exports = {
   get upgrade() { return require('./upgrade'); },
   get engineSync() { return require('./engine-sync'); },
   get openSetup() { return require('./wizard').openSetup; },
+  // the speech-recognition model this computer should run ("small", "base" or null: the microphone is not suggested here)
+  get speechModel() { return () => require('./tiers').speechModel(require('./hardware').readHardware()); },
 };

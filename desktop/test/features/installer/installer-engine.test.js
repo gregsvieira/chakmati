@@ -60,7 +60,7 @@ test('choosing voice or microphone adds one extras step with the shared size, an
   assert.equal(extras.approval.sizeMb, 228);
   assert.equal(p.steps.find((s) => s.id === 'voice').requires, 'extras');
   assert.equal(p.steps.find((s) => s.id === 'talk').requires, 'extras');
-  assert.equal(p.totals.diskMb, 1500 + 6600 + 228 + 63 + 140);
+  assert.equal(p.totals.diskMb, 1500 + 6600 + 228 + 63 + 461);   // this computer (16 GB, 8 cores) runs the better speech model: 461 MB instead of 140
 });
 
 test('items that need no package are not tied to the extras step', () => {

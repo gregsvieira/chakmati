@@ -153,3 +153,15 @@ test('an unknown personality, pronouns or list entry is refused, never written',
     assert.throws(() => buildPlan({ hw: pc(), verdict: verdict(pc()), profile: { ...profile, ...bad } }));
   }
 });
+
+test('the microphone on a strong computer downloads the better speech model, and the plan and its approval say so', () => {
+  const strong = plan(pc({ ramGb: 24, cores: 14 }), ['talk']);
+  const step = strong.steps.find((x) => x.id === 'talk');
+  assert.equal(step.approval.sizeMb, 461);
+  assert.match(step.approval.source, /"small"/);
+  const standard = plan(pc({ ramGb: 7.7, cores: 8 }), ['talk']);
+  const lighter = standard.steps.find((x) => x.id === 'talk');
+  assert.equal(lighter.approval.sizeMb, 140);
+  assert.match(lighter.approval.source, /"base"/);
+  assert.ok(strong.totals.diskMb - plan(pc({ ramGb: 24, cores: 14 })).totals.diskMb >= 461);
+});

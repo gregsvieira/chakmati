@@ -30,6 +30,9 @@ function extrasSizeMb(extras) {
   return speechMb + (extras.includes('laya') ? ENGINE.extraMb.laya : 0) + (extras.includes('documents') ? ENGINE.extraMb.documents : 0);
 }
 
+// The microphone item on a computer that runs the better speech model ("small", 461 MB on disk; the memory is an estimate, not a measurement).
+const TALK_SMALL = Object.freeze({ diskMb: 461, ramMb: 900, approval: Object.freeze({ source: 'Hugging Face (modelo Whisper "small", baixado no primeiro uso)', sizeMb: 461 }) });
+
 const ALL = ['darwin', 'win32', 'linux'];
 const OPTIONS = Object.freeze([
   {
@@ -40,9 +43,9 @@ const OPTIONS = Object.freeze([
   },
   {
     id: 'talk', label: 'Falar com o Chakmati (microfone)', platforms: ALL, extra: 'listen', diskMb: 140, ramMb: 500,
-    description: 'O microfone fica ouvindo as frases de chamada e os comandos. Reconhecimento de voz local.',
+    description: 'O microfone fica ouvindo as frases de chamada e os comandos. Reconhecimento de voz local; o modelo (leve ou melhor) é escolhido pelo seu computador.',
     settings: { talk: true, hear: true }, offSettings: { talk: false },
-    approval: { source: 'Hugging Face (modelo Whisper "base", baixado no primeiro uso)', sizeMb: 140 },
+    approval: { source: 'Hugging Face (modelo Whisper "base", baixado no primeiro uso)', sizeMb: 140 },   // on a strong computer it is "small": see TALK_SMALL
   },
   {
     id: 'files', label: 'Perguntar e resumir arquivos (PDF, Word, Excel, PowerPoint)', platforms: ALL, extra: 'documents', diskMb: 40, ramMb: 40,
@@ -105,4 +108,4 @@ const OPTIONS = Object.freeze([
 
 const optionsFor = (platform, { packaged = false } = {}) => OPTIONS.filter((o) => o.platforms.includes(platform) && !(packaged && o.needsRepo) && !(!packaged && o.needsPackaged));
 
-module.exports = { CORE, ENGINE, MODELS, REASONING, OPTIONS, extrasSizeMb, optionsFor };
+module.exports = { CORE, ENGINE, MODELS, REASONING, OPTIONS, TALK_SMALL, extrasSizeMb, optionsFor };

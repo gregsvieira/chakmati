@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { verdict, suggestions, MODEL_BY_LEVEL, LIMITS } = require('../../../src/features/installer/tiers');
+const { verdict, suggestions, notes, speechModel, MODEL_BY_LEVEL, LIMITS } = require('../../../src/features/installer/tiers');
 
 const pc = (over = {}) => ({ platform: 'darwin', arch: 'arm64', osRelease: '25.0', ramGb: 15.6, freeDiskGb: 50, cores: 8, ...over });
 
@@ -53,7 +53,7 @@ test('suggestions follow RAM, cores and free disk; nothing is suggested when uns
   const big = suggestions(pc({ cores: 8 }), 'full');
   assert.deepEqual(big, { files: true, reasoning: true, voice: true, talk: true, whatsapp: true, animations: true, glass: true, hideShare: true });
   const mid = suggestions(pc({ ramGb: 7.7, cores: 4, freeDiskGb: 30 }), 'standard');
-  assert.deepEqual(mid, { files: true, reasoning: false, voice: true, talk: false, whatsapp: false, animations: true, glass: true, hideShare: true });
+  assert.deepEqual(mid, { files: true, reasoning: false, voice: true, talk: true, whatsapp: false, animations: true, glass: true, hideShare: true });
   const small = suggestions(pc({ ramGb: 3.7 }), 'light');
   assert.deepEqual(small, { files: false, reasoning: false, voice: false, talk: false, whatsapp: false, animations: false, glass: false, hideShare: true });
   assert.deepEqual(suggestions(pc({ ramGb: 2 }), 'unsupported'), { files: false, reasoning: false, voice: false, talk: false, whatsapp: false, animations: false, glass: false, hideShare: false });
@@ -70,4 +70,22 @@ test('the files option says in a sentence whether it is recommended on this comp
   assert.match(notes(pc(), 'full').files, /^Recomendado/);
   assert.match(notes(pc({ ramGb: 3.7 }), 'light').files, /^Neste computador é opcional/);
   assert.deepEqual(notes(pc({ ramGb: 2 }), 'unsupported'), {});
+});
+
+test('the speech model follows the computer: small where there is plenty, base on a standard one, none on a weak one', () => {
+  assert.equal(speechModel(pc({ ramGb: 24, cores: 14 })), 'small');
+  assert.equal(speechModel(pc({ ramGb: 15.6, cores: 8 })), 'small');
+  assert.equal(speechModel(pc({ ramGb: 15.6, cores: 4 })), 'base');     // plenty of memory but few cores: the better model would be slow
+  assert.equal(speechModel(pc({ ramGb: 7.7, cores: 8 })), 'base');
+  assert.equal(speechModel(pc({ ramGb: 5.7, cores: 8 })), null);        // the microphone is not suggested here
+  assert.equal(speechModel(pc({ ramGb: 3.7 })), null);
+});
+
+test('the microphone is suggested exactly where a speech model is, and says which one', () => {
+  assert.equal(suggestions(pc({ ramGb: 5.7 }), 'compact').talk, false);
+  assert.equal(suggestions(pc({ ramGb: 7.7 }), 'standard').talk, true);
+  assert.match(notes(pc({ ramGb: 24, cores: 14 }), 'full').talk, /"small"/);
+  assert.match(notes(pc({ ramGb: 7.7, cores: 4 }), 'standard').talk, /"base"/);
+  assert.equal(notes(pc({ ramGb: 5.7 }), 'compact').talk, undefined);
+  assert.equal(speechModel(pc({ ramGb: 24 })) !== null, suggestions(pc({ ramGb: 24 }), 'full').talk);
 });
