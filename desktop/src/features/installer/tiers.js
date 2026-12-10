@@ -67,12 +67,13 @@ function speechModel(hw) {
 
 // Only labels: nothing is ever pre-selected from this.
 function suggestions(hw, level) {
-  if (level === 'unsupported') return { files: false, reasoning: false, voice: false, talk: false, whatsapp: false, animations: false, glass: false, hideShare: false };
+  if (level === 'unsupported') return { files: false, reasoning: false, voice: false, talk: false, browser: false, whatsapp: false, animations: false, glass: false, hideShare: false };
   return {
     files: level !== 'light',   // it costs almost nothing, but on the lightest model a long file is slow to summarise
     reasoning: reasoningFor(hw) !== null,
     voice: hw.ramGb >= LIMITS.standardRamGb,
     talk: speechModel(hw) !== null,
+    browser: level === 'standard' || level === 'full',   // it keeps a Chrome window open: only suggested where there is memory for it
     whatsapp: hw.ramGb >= LIMITS.fullRamGb && hw.freeDiskGb !== null && hw.freeDiskGb >= LIMITS.whatsappFreeDiskGb,
     animations: level === 'standard' || level === 'full', // they cost memory: only suggested where there is plenty
     glass: level === 'standard' || level === 'full',

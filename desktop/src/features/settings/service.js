@@ -56,9 +56,14 @@ function updateSetting(key, value) {
   }
   else if (key === 'personalities' && Array.isArray(value)) ctx.settings = settingsLib.normalize({ ...ctx.settings, personalities: value });
   else if (key === 'pronouns' && settingsLib.PRONOUNS.includes(value)) { ctx.settings.pronouns = value; engineService.syncPronouns(); }
-  else if ((key === 'whatsapp' || key === 'calendar' || key === 'research' || key === 'home') && typeof value === 'boolean') {
+  else if ((key === 'whatsapp' || key === 'calendar' || key === 'research' || key === 'home' || key === 'browser') && typeof value === 'boolean') {
     ctx.settings[key] = value;
-    if (ctx.engineProcess) engineService.restartEngine().then(engineService.refreshOverview);
+    if (key === 'browser' && value && require('../installer').upgrade.extraMissing({ packaged: app.isPackaged, dataDir: app.getPath('userData'), extra: 'browser' })) {
+      // this copy of the engine has no package for it: the app starts again and installs it before the engine is up (see start.js)
+      widgetMood.localNotice('Vou reiniciar o Chakmati para instalar o navegador automático. Leva um instante.');
+      persistSettings();
+      setTimeout(trayMenu.restartApp, 1500);
+    } else if (ctx.engineProcess) engineService.restartEngine().then(engineService.refreshOverview);
   } else return false;
   persistSettings();
   widgetWindow.protect(ctx.widgetWin);

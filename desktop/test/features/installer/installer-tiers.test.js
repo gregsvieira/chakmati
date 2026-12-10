@@ -51,12 +51,12 @@ test('an unmeasurable disk does not block, but says so', () => {
 
 test('suggestions follow RAM, cores and free disk; nothing is suggested when unsupported', () => {
   const big = suggestions(pc({ cores: 8 }), 'full');
-  assert.deepEqual(big, { files: true, reasoning: true, voice: true, talk: true, whatsapp: true, animations: true, glass: true, hideShare: true });
+  assert.deepEqual(big, { files: true, reasoning: true, voice: true, talk: true, browser: true, whatsapp: true, animations: true, glass: true, hideShare: true });
   const mid = suggestions(pc({ ramGb: 7.7, cores: 4, freeDiskGb: 30 }), 'standard');
-  assert.deepEqual(mid, { files: true, reasoning: false, voice: true, talk: true, whatsapp: false, animations: true, glass: true, hideShare: true });
+  assert.deepEqual(mid, { files: true, reasoning: false, voice: true, talk: true, browser: true, whatsapp: false, animations: true, glass: true, hideShare: true });
   const small = suggestions(pc({ ramGb: 3.7 }), 'light');
-  assert.deepEqual(small, { files: false, reasoning: false, voice: false, talk: false, whatsapp: false, animations: false, glass: false, hideShare: true });
-  assert.deepEqual(suggestions(pc({ ramGb: 2 }), 'unsupported'), { files: false, reasoning: false, voice: false, talk: false, whatsapp: false, animations: false, glass: false, hideShare: false });
+  assert.deepEqual(small, { files: false, reasoning: false, voice: false, talk: false, browser: false, whatsapp: false, animations: false, glass: false, hideShare: true });
+  assert.deepEqual(suggestions(pc({ ramGb: 2 }), 'unsupported'), { files: false, reasoning: false, voice: false, talk: false, browser: false, whatsapp: false, animations: false, glass: false, hideShare: false });
   assert.equal(suggestions(pc({ freeDiskGb: 15 }), 'full').whatsapp, false);
   assert.equal(suggestions(pc({ freeDiskGb: null }), 'full').whatsapp, false);
 });
@@ -88,4 +88,10 @@ test('the microphone is suggested exactly where a speech model is, and says whic
   assert.match(notes(pc({ ramGb: 7.7, cores: 4 }), 'standard').talk, /"base"/);
   assert.equal(notes(pc({ ramGb: 5.7 }), 'compact').talk, undefined);
   assert.equal(speechModel(pc({ ramGb: 24 })) !== null, suggestions(pc({ ramGb: 24 }), 'full').talk);
+});
+
+test('the automatic browser is suggested only where there is memory for a Chrome window of its own, and the note says it needs Chrome', () => {
+  assert.equal(suggestions(pc({ ramGb: 5.7 }), 'compact').browser, false);
+  assert.equal(suggestions(pc({ ramGb: 7.7 }), 'standard').browser, true);
+  assert.equal(suggestions(pc({ ramGb: 15.6 }), 'full').browser, true);
 });
