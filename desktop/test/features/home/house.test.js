@@ -83,3 +83,14 @@ test('an Alexa that stopped sending information is said in words, and asking for
   assert.doesNotMatch(js, /house-info/);   // and it is not a note in the card
   assert.match(js, /button\('Trocar música', 'Pedir outra música à Alexa', \(\) => \{[^}]*\}, off\)/);   // disabled only while a press is in flight, never because the state is unavailable
 });
+
+test('when Home Assistant refuses the stored access the section stays, says so and offers to connect again', () => {
+  const html = read('features', 'panel', 'renderer', 'panel.html');
+  const js = read('features', 'home', 'renderer', 'house.js');
+  assert.match(html, /<div id="house-reconnect" hidden>[\s\S]*id="house-reconnect-btn"[\s\S]*Reconectar/);
+  assert.match(js, /h\.configured && !h\.connected && h\.needs_reconnect/);
+  assert.match(js, /\$\('house'\)\.hidden = !\(on \|\| lost\)/);
+  assert.match(js, /\$\('house-reconnect-btn'\)\.addEventListener\('click', \(\) => \$\('home-open'\)\.click\(\)\)/);   // the same flow as the button in Ajustes
+  assert.match(js, /e\.textContent = 'desconectada'/);
+  assert.match(js, /const onScreen = \(\) => connected\(\)/);   // and it still reads the speakers only when connected
+});
