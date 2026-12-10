@@ -206,3 +206,77 @@ async def test_done_is_fine_when_the_login_form_is_gone(tmp_path):
     asked, ask = answers_for()
     out = await run(make(LLM(LOGIN, '{"action":"done","answer":"entrei"}'), tmp_path, AcceptingSession(), ask, steps=12))
     assert out == ["entrei"] and "outro_login" not in asked
+
+
+# --- the site sends a verification code (WhatsApp, SMS, e-mail): the person is asked for it in the conversation -------------------------------
+from chakmati.features.browser.agent import code_field  # noqa: E402
+from chakmati.features.browser.session import BrowserError, Snapshot  # noqa: E402
+
+CODE_PAGE = Snapshot(
+    "https://www.instagram.com/accounts/login/two_step_verification", "Instagram",
+    "Check your WhatsApp messages Enter the code we sent to your WhatsApp account at +55 ** *****-**81. Trust this device",
+    [{"id": 1, "tag": "input", "type": "", "label": "Code"}, {"id": 2, "tag": "input", "type": "checkbox", "label": "Trust this device"},
+     {"id": 3, "tag": "div", "type": "", "label": "Continue"}, {"id": 4, "tag": "div", "type": "", "label": "Try another way"}])
+
+
+class CodeSession(FormSession):
+    """The page asks for a code until it was typed and the form sent `accept_after` times."""
+    def __init__(self, accept_after=1):
+        super().__init__()
+        self.accept_after = accept_after
+
+    async def snapshot(self):
+        if len(self.clicks) < self.accept_after:
+            return CODE_PAGE
+        return Snapshot("https://www.instagram.com/", "Início", "Seu feed", [{"id": 1, "tag": "a", "type": "", "label": "Perfil"}])
+
+
+def test_only_a_page_that_asks_for_a_code_has_a_code_field():
+    assert code_field(CODE_PAGE)["id"] == 1
+    plain = Snapshot("https://x.test/", "Busca", "Resultados da busca", [{"id": 1, "tag": "input", "type": "text", "label": "Search code samples"}])
+    assert code_field(plain) is None                       # a box with "code" in it on an ordinary page
+    no_box = Snapshot("https://x.test/", "Aviso", "Enter the code we sent", [{"id": 1, "tag": "div", "type": "", "label": "Continue"}])
+    assert code_field(no_box) is None
+
+
+async def test_a_code_page_asks_the_person_in_the_conversation_and_never_shows_it(tmp_path):
+    asked = []
+
+    async def ask(job_id, key, question, secret):
+        asked.append((key, secret))
+        return "482913"
+    session, llm, frames = CodeSession(), LLM('{"action":"done","answer":"entrei"}'), FrameStore(tmp_path)
+    out = await run(BrowserAgent(llm, frames, lambda: session, ask=ask, max_steps=12))
+    assert out == ["entrei"] and asked == [("codigo", True)]                 # asked, and as a hidden answer
+    assert session.typed == [(1, "482913", False, True)] and session.clicks == [3]   # typed as a secret, then "Continue" (not "Try another way")
+    seen = json.dumps(llm.prompts) + json.dumps([f["note"] for f in frames.list(JOB)])
+    assert "482913" not in seen
+
+
+async def test_a_refused_code_is_asked_again_and_then_given_up(tmp_path):
+    asked = []
+
+    async def ask(job_id, key, question, secret):
+        asked.append(question)
+        return "000000"
+    out = await run(make(LLM('{"action":"done","answer":"entrei"}'), tmp_path, CodeSession(accept_after=99), ask, steps=12))
+    assert len(asked) == 3 and "novo código" in asked[1]
+    assert out == ["Não consegui concluir: o site ainda pede o código de verificação. Peça de novo quando tiver o código."]
+
+
+async def test_no_code_in_time_stops_politely(tmp_path):
+    async def ask(job_id, key, question, secret): return None
+    out = await run(make(LLM(), tmp_path, CodeSession(), ask, steps=12))
+    assert out == ["Não recebi o código a tempo, então parei. Peça de novo quando quiser continuar."]
+
+
+async def test_nobody_to_ask_for_the_code_is_said(tmp_path):
+    out = await run(make(LLM(), tmp_path, CodeSession(), None, steps=12))
+    assert out == ["O site pediu um código de verificação, mas não consigo perguntar agora."]
+
+
+async def test_typing_nothing_into_a_personal_field_is_refused_not_passed_as_the_persons_words(tmp_path):
+    session = FormSession()
+    llm = LLM('{"action":"type","id":1,"text":""}', DONE)
+    await run(make(llm, tmp_path, session, None, steps=12), task="acesse meu instagram")
+    assert session.typed == [] and "texto vazio" in llm.prompts[1]
