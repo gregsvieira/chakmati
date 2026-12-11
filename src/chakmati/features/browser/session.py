@@ -5,6 +5,7 @@ browser's version and nothing extra to download. The profile is a folder of its 
 no saved logins or history are reachable, and a Chrome that is already open does not get in the way."""
 
 import asyncio
+import functools
 import ipaddress
 import json
 import os
@@ -181,6 +182,31 @@ async def request_allowed(url: str, resolver=_getaddrinfo) -> bool:
     return True
 
 
+def _closed_error(exc: Exception) -> bool:
+    text = str(exc)
+    return any(m in text for m in ("has been closed", "Target closed", "Target page, context or browser", "Browser closed", "Connection closed"))
+
+
+def _guarded(method):
+    """A page operation that survives its window going away: the person closing the window they were shown, or the window being swapped for a visible one.
+    It waits for a swap in progress, brings the browser back (without a window) at the page it was on, and tries once more."""
+    @functools.wraps(method)
+    async def wrapper(self, *args, **kwargs):
+        await self._ready.wait()
+        await self._alive()
+        try:
+            result = await method(self, *args, **kwargs)
+        except Exception as exc:
+            if not (self._gone or _closed_error(exc)):
+                raise
+            await self._ready.wait()
+            await self._relaunch()
+            result = await method(self, *args, **kwargs)
+        self._last_url = self._here()   # where to come back to if the window goes away now
+        return result
+    return wrapper
+
+
 class PlaywrightSession:
     def __init__(self, profile_dir: str, headless: bool = False):
         self._profile = os.path.expanduser(profile_dir)
@@ -189,6 +215,12 @@ class PlaywrightSession:
         self._context = None
         self._page = None
         self._code_box = None
+        self._last_url = ""
+        self._gone = False       # the browser went away without us closing it (the person closed its window)
+        self._closing = False    # we are closing it ourselves
+        self._ready = asyncio.Event()   # cleared while the browser is swapped for another window
+        self._ready.set()
+        self._swap = asyncio.Lock()
 
     async def start(self) -> None:
         try:
@@ -203,6 +235,8 @@ class PlaywrightSession:
         except Exception as exc:
             await self._pw.stop()
             raise BrowserError(f"não consegui abrir o Chrome (ele precisa estar instalado): {exc}") from exc
+        self._closing = self._gone = False
+        self._context.on("close", self._on_closed)
         await self._context.route("**/*", self._guard)   # before any page exists: everything the browser asks for passes through request_allowed
         self._page = self._context.pages[0] if self._context.pages else await self._context.new_page()
 
@@ -217,28 +251,102 @@ class PlaywrightSession:
     def visible(self) -> bool:
         return not self._headless
 
+    def _on_closed(self) -> None:
+        if not self._closing:
+            self._gone = True   # the person closed the window: the next step brings the browser back, without a window
+
+    def _here(self) -> str:
+        try:
+            url = self._page.url if self._page is not None else ""
+        except Exception:
+            url = ""
+        return url if url and url != "about:blank" else self._last_url
+
+    async def _alive(self) -> None:
+        """Before a step: the browser (or its only tab) may be gone because the person closed it."""
+        if self._context is None:
+            return
+        if self._gone:
+            await self._relaunch()
+            return
+        if self._page is not None and not self._page.is_closed():
+            self._last_url = self._here()
+            return
+        open_pages = [pg for pg in self._context.pages if not pg.is_closed()]
+        if open_pages:
+            self._page = open_pages[-1]
+            return
+        self._page = await self._context.new_page()
+        if self._last_url:
+            await self._page.goto(self._last_url, wait_until="domcontentloaded", timeout=30_000)
+            await self._settle()
+
+    async def _relaunch(self) -> None:
+        """The browser is gone: the same profile (cookies and all) comes back with no window, at the page it was on."""
+        async with self._swap:
+            if not self._gone:
+                return
+            url = self._last_url
+            try:
+                if self._pw is not None:
+                    await self._pw.stop()
+            except Exception:
+                pass
+            self._context = self._pw = self._page = None
+            self._headless = True
+            await self.start()
+            if url:
+                await self._page.goto(url, wait_until="domcontentloaded", timeout=30_000)
+                await self._settle()
+
+    async def _swap_window(self, visible: bool) -> None:
+        self._ready.clear()
+        try:
+            async with self._swap:
+                url = self._here()
+                await self.close()
+                self._headless = not visible
+                await self.start()
+                if url:
+                    await self._page.goto(url, wait_until="domcontentloaded", timeout=30_000)
+                    await self._settle()
+                if visible:
+                    await self._page.bring_to_front()
+        finally:
+            self._ready.set()
+
     async def reopen_visible(self) -> None:
         """Closes the browser and opens the same profile (cookies and all) in a window the person can see, at the same page: for a human check
         that only a person can pass. The Chakmati does not try to pass it."""
-        url = self._page.url if self._page is not None else ""
-        await self.close()
-        self._headless = False
-        await self.start()
-        if url and url != "about:blank":
-            await self._page.goto(url, wait_until="domcontentloaded", timeout=30_000)
-            await self._settle()
+        await self._swap_window(True)
+
+    async def open_window(self) -> None:
+        """The person asked to see the browser: a window with the same profile and page. Closing that window does not stop anything: the next step
+        brings the browser back without a window."""
+        if self.visible and not self._gone and self._context is not None and self._page is not None and not self._page.is_closed():
+            await self._page.bring_to_front()
+            return
+        await self._swap_window(True)
 
     async def close(self) -> None:
-        if self._context is not None:
-            await self._context.close()
-        if self._pw is not None:
-            await self._pw.stop()
-        self._context = self._pw = self._page = None
+        self._closing = True
+        try:
+            if self._context is not None:
+                await self._context.close()
+        except Exception:
+            pass   # already closed by the person
+        try:
+            if self._pw is not None:
+                await self._pw.stop()
+        finally:
+            self._context = self._pw = self._page = None
 
+    @_guarded
     async def goto(self, url: str) -> None:
         await self._page.goto(await check_resolved(url), wait_until="domcontentloaded", timeout=30_000)
         await self._settle()
 
+    @_guarded
     async def back(self) -> None:
         await self._page.go_back(wait_until="domcontentloaded", timeout=15_000)
         await self._settle()
@@ -255,10 +363,12 @@ class PlaywrightSession:
         except Exception:
             pass  # pages that never go quiet are fine: what is on screen now is what we use
 
+    @_guarded
     async def click(self, ident: int) -> None:
         await self._page.locator(f'[data-ck="{int(ident)}"]').first.click(timeout=4_000)
         await self._settle(navigating=True)
 
+    @_guarded
     async def type(self, ident: int, text: str, submit: bool, secret: bool = False) -> None:
         box = self._page.locator(f'[data-ck="{int(ident)}"]').first
         if (await box.get_attribute("type") or "").lower() == "password" and not secret:
@@ -273,6 +383,7 @@ class PlaywrightSession:
     _CODE_BOXES = ('input[autocomplete="one-time-code"]', 'input[name*="code" i]', 'input[id*="code" i]', 'input[aria-label*="code" i]', 'input[aria-label*="código" i]',
                    'input[placeholder*="code" i]', 'input[placeholder*="código" i]', 'input[inputmode="numeric"]', 'input[type="tel"]', 'input[type="text"]', "input:not([type])")
 
+    @_guarded
     async def fill_code(self, code: str) -> bool:
         """Types a verification code into the box of the page, found in the page itself (the snapshot may not list it). It is marked as a secret first."""
         for selector in self._CODE_BOXES:
@@ -285,6 +396,7 @@ class PlaywrightSession:
                 return True
         return False
 
+    @_guarded
     async def submit_code(self) -> None:
         """Sends the code: the Continue / Confirm button when there is one, otherwise Enter in the box."""
         names = re.compile(r"^\s*(?:continue|continuar|confirm\w*|verify|verificar|submit|enviar|next|avan[çc]ar)\s*$", re.IGNORECASE)
@@ -296,6 +408,7 @@ class PlaywrightSession:
         await self._code_box.press("Enter")
         await self._settle(navigating=True)
 
+    @_guarded
     async def scroll(self, down: bool) -> None:
         await self._page.mouse.wheel(0, 700 if down else -700)
         await self._page.wait_for_timeout(300)
@@ -308,6 +421,7 @@ class PlaywrightSession:
         elif len(open_pages) > 1 and self._page is not open_pages[-1] and self._page.url in ("", "about:blank"):
             self._page = open_pages[-1]
 
+    @_guarded
     async def snapshot(self) -> Snapshot:
         self._follow()
         # shops redirect and reload after the first load: a page that changes under our feet is waited for and read again
@@ -320,6 +434,7 @@ class PlaywrightSession:
                     raise
                 await self._settle(navigating=True)
 
+    @_guarded
     async def screenshot(self) -> bytes:
         # secret fields are painted over: the picture is kept on disk and shown in the panel, and a password must not be in it (not even when the page shows it as text)
         return await self._page.screenshot(type="jpeg", quality=60, mask=[self._page.locator(SECRET_SELECTOR)], mask_color="#1c1c1c")

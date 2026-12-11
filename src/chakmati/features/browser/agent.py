@@ -333,6 +333,7 @@ class BrowserAgent:
         self._check_wait = check_wait  # seconds to wait for the site to let the person through after "Já resolvi"
         self._ask = ask  # asks the person something in the conversation; None = nobody to ask
         self._search = search  # the research backend: searching with it avoids the human check search sites ask of a browser run by a program
+        self._live: dict[str, Session] = {}   # the browsers of the jobs that are running, by job id: for the person who asks to see one
         self._llm = llm
         self._frames = frames
         self._session_factory = session_factory
@@ -468,6 +469,7 @@ class BrowserAgent:
         if self.reviews_plan:
             task = await self._reviewed(job_id, task)
         session = self._session_factory()
+        self._live[job_id] = session
         try:
             await session.start()
             start, found = start_url(task), ""
@@ -632,7 +634,20 @@ class BrowserAgent:
             log.warning("browser: the job stopped (%s: %s)", type(exc).__name__, str(exc)[:200])
             yield "Não consegui continuar: a página ou o navegador parou de responder. Tente de novo; se o site for muito protegido, ele pode não deixar um navegador automático entrar."
         finally:
+            self._live.pop(job_id, None)
             await session.close()
+
+    async def show(self, job_id: str) -> bool:
+        """The person asked to see the browser of a running job: it opens in a window. False when the job has no browser or it cannot be shown."""
+        session = self._live.get(job_id)
+        if session is None or not hasattr(session, "open_window"):
+            return False
+        try:
+            await session.open_window()
+        except Exception as exc:
+            log.warning("browser: could not open the window (%s: %s)", type(exc).__name__, str(exc)[:200])
+            return False
+        return True
 
     async def _more(self, job_id: str, session: Session, used: int, extensions: int) -> str | None:
         """The steps ran out: asks whether to go on from this page. None = stop (no, no answer, nobody to ask, or too many times); \"\" = go on as it was;

@@ -44,6 +44,16 @@
   }
 
   // the screen: the browser as it is right now. Each new picture fades in over the last one: nothing says it is a sequence of pictures.
+  // "Abrir no Chrome": the browser of the running job in a window of its own; closing that window does not stop the job.
+  const openBtn = $('screen-open');
+  openBtn.addEventListener('click', async () => {
+    const jobId = openBtn.dataset.job;
+    if (!jobId) return;
+    openBtn.disabled = true;
+    const res = await api.openBrowser(jobId);
+    openBtn.disabled = false;
+    if (!res || !res.ok) $('screen-note').textContent = (res && res.error) || 'Não consegui abrir o navegador agora.';
+  });
   let frontImg = $('screen-img-a');
   let backImg = $('screen-img-b');
   let shownSrc = '';
@@ -53,6 +63,8 @@
     $('screen-view').hidden = !view;
     $('screen-live').hidden = !(view && view.live);
     $('fold-right-live').hidden = !(view && view.live);
+    openBtn.hidden = !(view && view.live && view.jobId);
+    openBtn.dataset.job = (view && view.jobId) || '';
     if (!view) { shownSrc = ''; return; }
     const cur = view.current;
     $('screen-url').textContent = cur.url;
