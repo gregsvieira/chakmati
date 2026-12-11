@@ -270,7 +270,7 @@ body[data-still] .viewport .frame { transition: none; }
 
 /* the browser asks for something only the person knows */
 .ask { display: grid; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rule); }
-.ask-label { font-weight: 650; }
+.ask-label { font-weight: 650; white-space: pre-line; }   /* the goal and the numbered steps come on separate lines */
 .ask-row { display: flex; gap: 8px; }
 .ask-input { flex: 1; min-width: 0; height: 34px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; user-select: text; }
 .ask-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }

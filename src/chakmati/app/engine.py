@@ -448,8 +448,9 @@ class Engine:
             if self._browser is None:
                 yield BROWSER_OFF
                 return
-            if plan := await self._plan_text(job):
-                yield plan
+            if not getattr(self._browser, "reviews_plan", False):  # when the person reviews the plan first, the generic list is not shown on top of it
+                if plan := await self._plan_text(job):
+                    yield plan
             async for piece in self._browser.run(job.id, job.prompt):
                 yield piece
             return
