@@ -140,33 +140,28 @@ def test_the_handle_must_be_a_whole_part_of_the_path_not_a_piece_of_the_site_nam
 
 
 # --- a request that names an item by kind only ("minha foto") is asked about, not guessed ----------------------------------------------------------------
-def test_which_one_is_asked_only_when_the_request_leaves_it_open():
-    from chakmati.features.browser.agent import which_kind
-    assert which_kind("Navegue no instagram. Entre no meu perfil e clique na minha foto.") == "foto"
-    assert which_kind("abre o post") == "post" and which_kind("open my photo") == "photo" and which_kind("mostra o vídeo") == "vídeo"
-    for clear in ("clique na minha primeira foto", "abre a foto de perfil", "open the latest post", "abre a terceira foto", "baixa todas as fotos", "pesquise sobre gatos", "diga o título",
-                  # the real request that was asked about photos: sending audio to a conversation is no choice of media
-                  "Navegue no instagram. Faça login na minha conta. Acesse mensagens e abra a conversa com willian e envie o audio: oi",
-                  "envie uma foto para o João", "acesse mensagens", "leia a mensagem mais recente"):
-        assert which_kind(clear) == "", clear
-
-
-def test_the_question_is_built_from_the_kind_the_request_names():
-    from chakmati.features.browser.agent import clarify_item
-    assert clarify_item("foto").startswith("Qual foto exatamente?") and "o avatar" in clarify_item("foto")
-    assert clarify_item("fotos").startswith("Qual foto exatamente?")
-    assert clarify_item("vídeo").startswith("Qual vídeo exatamente?") and "avatar" not in clarify_item("vídeo")      # nothing about photos for a video
-
-
-async def test_a_vague_item_is_asked_about_and_the_answer_shapes_the_goal(tmp_path):
+async def test_an_ambiguous_request_is_asked_about_with_the_models_own_question_and_the_answer_shapes_the_goal(tmp_path):
     events = []
-    llm = LLM("Abrir a primeira foto do perfil do usuário", STEPS, DONE)
+    llm = LLM("? Qual foto você quer abrir?", "Abrir a primeira foto do perfil do usuário", STEPS, DONE)
     agent, _, asked = build(tmp_path, llm, ["a primeira do perfil", "sim", "sim", "joaoteste"], events)
     await run(agent, "Entre no meu perfil e clique na minha foto.")
     assert [k for k, _, _ in asked][:3] == ["detalhe", "objetivo", "plano"]       # the question comes before the goal is even written
-    assert "Qual foto exatamente?" in asked[0][1] and asked[0][2] is False             # plain text: it can be answered by voice
-    assert "CLARIFIED by the user: a primeira do perfil" in llm.prompts[0] and "CLARIFIED by the user: a primeira do perfil" in llm.prompts[-1]
+    assert asked[0][1] == "Qual foto você quer abrir?" and asked[0][2] is False       # the model's words, plain text: it can be answered by voice
+    assert "CLARIFIED by the user: a primeira do perfil" in llm.prompts[1] and "CLARIFIED by the user: a primeira do perfil" in llm.prompts[-1]
     assert events.index("ask:detalhe") < events.index("start")
+
+
+async def test_no_question_is_ever_canned_a_clear_request_asks_nothing_before_the_goal(tmp_path):
+    events = []
+    llm = LLM("Enviar o áudio gravado na conversa com willian", STEPS, DONE)           # the model sees nothing open
+    agent, _, asked = build(tmp_path, llm, ["sim", "sim"], events)
+    await run(agent, 'Grave um áudio com "oi". Abra o Instagram. Clique no ícone "Add Photo or Video", anexe o áudio e clique em "Send".')
+    assert [k for k, _, _ in asked] == ["objetivo", "plano"]                          # the words "photo" and "video" of an icon label do not start a question about photos
+
+
+def test_the_objective_prompt_forbids_questions_about_what_the_request_does_not_mention():
+    from chakmati.features.browser.agent import OBJECTIVE_SYSTEM
+    assert "never about things the request does not mention" in OBJECTIVE_SYSTEM and "Never ask when the request is clear" in OBJECTIVE_SYSTEM
 
 
 async def test_the_model_may_ask_its_own_question_once(tmp_path):
@@ -202,3 +197,20 @@ async def test_the_handle_question_names_the_goal_it_is_for(tmp_path):
     await run(agent, "Abre minha primeira foto do instagram")
     handle = next(q for k, q, _ in asked if k == "perfil")
     assert handle.startswith(f"Para «{GOAL}»: qual é o seu usuário (@)")
+
+
+def test_the_confirmed_plan_is_read_back_line_by_line():
+    from chakmati.features.browser.agent import plan_lines
+    task = "pedido\nGOAL (confirmed by the user): Abrir X\nPLAN (confirmed by the user):\n1. Abrir o site\n2) Buscar a pessoa\n3. Enviar\nCHANGE REQUESTED BY THE USER TO THE PLAN: nada"
+    assert plan_lines(task) == ["Abrir o site", "Buscar a pessoa", "Enviar"]
+    assert plan_lines("sem plano") == []
+
+
+async def test_each_frame_says_which_plan_line_the_job_is_on(tmp_path):
+    events = []
+    llm = LLM("Objetivo", "1. Abrir o site\n2. Buscar a pessoa\n3. Enviar", '{"action":"scroll","dir":"down","step":2}', '{"action":"done","answer":"ok","step":3}')
+    agent, _, _ = build(tmp_path, llm, ["sim", "sim"], events)
+    await run(agent, "Faça algo no site")
+    plans = [f.get("plan") for f in agent._frames.list(JOB)]
+    assert plans[0] == "Passo 1 de 3: Abrir o site"                        # before the model said anything: the first line
+    assert "Passo 2 de 3: Buscar a pessoa" in plans                         # what the model reported, shown on the next frame
