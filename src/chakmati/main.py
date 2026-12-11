@@ -125,7 +125,8 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         inputs = InputBroker()
         browser_agent = BrowserAgent(llm, frames, lambda: PlaywrightSession(s.browser_profile, headless=s.browser_headless), max_steps=s.browser_max_steps,
                                     search=search_backend, ask=inputs.ask, review=True,
-                                    reopen=lambda url: open_profile_window(s.browser_profile, url))
+                                    reopen=lambda url: open_profile_window(s.browser_profile, url),
+                                    speak=lambda text: voice.synthesize(text, "normal"), voice_dir=Path(s.voices_dir) / "browser-out")
     catalog = ModelCatalog(s.ollama_url, configured=s.explain_model)  # which stronger model is installed (or named in CHAKMATI_EXPLAIN_MODEL), and fits
     worker_ref: list[Worker] = []
     attachments = AttachmentStore(s.attachments_dir)

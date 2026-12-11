@@ -398,6 +398,16 @@ class PlaywrightSession:
             await box.press("Enter")
             await self._settle(navigating=True)
 
+    @_guarded
+    async def attach_file(self, ident: int, path: str) -> None:
+        """Presses the numbered element (an attach or image icon) and gives the file chooser it opens the file at `path`."""
+        box = self._page.locator(f'[data-ck="{int(ident)}"]').first
+        async with self._page.expect_file_chooser(timeout=6_000) as opened:
+            await box.click(timeout=4_000)
+        chooser = await opened.value
+        await chooser.set_files(path)
+        await self._settle(navigating=True)
+
     _CODE_BOXES = ('input[autocomplete="one-time-code"]', 'input[name*="code" i]', 'input[id*="code" i]', 'input[aria-label*="code" i]', 'input[aria-label*="código" i]',
                    'input[placeholder*="code" i]', 'input[placeholder*="código" i]', 'input[inputmode="numeric"]', 'input[type="tel"]', 'input[type="text"]', "input:not([type])")
 
