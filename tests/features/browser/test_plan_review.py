@@ -73,18 +73,14 @@ async def test_the_person_rewrites_the_goal_and_changes_the_steps(tmp_path):
     assert "CHANGE REQUESTED BY THE USER TO THE PLAN: pule o passo 1" in llm.prompts[2]
 
 
-async def test_no_at_either_round_stops_with_the_browser_closed(tmp_path):
-    for answers, asks in ((["não"], ["ask:objetivo"]), (["sim", "não"], ["ask:objetivo", "ask:plano"])):
+async def test_a_no_or_silence_never_ends_the_run_the_draft_just_stays(tmp_path):
+    for answers in (["não", "não", "x"], [None, None, None]):
         events = []
-        agent, session, _ = build(tmp_path, LLM(GOAL, STEPS), answers, events)
+        llm = LLM(GOAL, STEPS, DONE)
+        agent, session, _ = build(tmp_path, llm, answers, events)
         out = await run(agent)
-        assert out == ["Tudo bem, não abri o navegador."] and events == asks and not session.started
-
-
-async def test_no_answer_in_time_stops_too(tmp_path):
-    events = []
-    agent, session, _ = build(tmp_path, LLM(GOAL, STEPS), [], events)
-    assert await run(agent) == ["Tudo bem, não abri o navegador."] and not session.started
+        assert out == ["abri a foto"] and session.started
+        assert "GOAL (confirmed by the user): " + GOAL in llm.prompts[2] and "CHANGE REQUESTED" not in llm.prompts[2]
 
 
 async def test_a_model_that_cannot_draft_still_gets_a_reviewable_plan(tmp_path):

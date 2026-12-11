@@ -204,6 +204,13 @@ def _go_on(answer: str | None) -> str | None:
     return "" if _YES.match(answer) else answer.strip()[:300]
 
 
+def _own_words(answer: str | None) -> str:
+    """What the person wrote to change a draft: "" for a yes, a no, or no answer (the draft stays as it is)."""
+    if answer is None or _STOP.match(answer) or _YES.match(answer):
+        return ""
+    return answer.strip()[:300]
+
+
 def describe(action: dict, secrets: frozenset = frozenset()) -> str:
     kind = action.get("action")
     if kind == "goto":
@@ -322,18 +329,13 @@ class BrowserAgent:
 
     async def _reviewed(self, job_id: str, task: str) -> str:
         """Two rounds before the browser opens: the goal, then the steps for it, each confirmed or changed by the person. Returns the task with
-        both attached, or "STOP:<text>" when the person declines or does not answer."""
+        both attached. Only the person's own words change anything: a yes, a no or no answer leaves the draft as it is."""
         goal = await self._draft(OBJECTIVE_SYSTEM, task, one_line=True) or task.strip()[:MAX_REVIEW_CHARS]
         said = await self._ask(job_id, "objetivo", f"Objetivo: {goal}\nEstá certo? Responda sim, ou escreva o objetivo como você quer.", False)
-        edited = _go_on(said)
-        if edited is None:
-            return "STOP:Tudo bem, não abri o navegador."
-        goal = edited or goal
+        goal = _own_words(said) or goal
         steps = await self._draft(STEPS_SYSTEM + f"\nGoal: {goal}", task, one_line=False) or "\n".join(f"{i}. {t}" for i, t in enumerate(self.plan(task)[:-1], 1))
         said = await self._ask(job_id, "plano", f"Passos para «{goal}»:\n{steps}\nPosso seguir? Responda sim, ou diga o que mudar.", False)
-        changed = _go_on(said)
-        if changed is None:
-            return "STOP:Tudo bem, não abri o navegador."
+        changed = _own_words(said)
         note = f"\nCHANGE REQUESTED BY THE USER TO THE PLAN: {changed}" if changed else ""
         return f"{task}\nGOAL (confirmed by the user): {goal}\nPLAN (confirmed by the user):\n{steps}{note}"
 
@@ -441,11 +443,7 @@ class BrowserAgent:
 
     async def run(self, job_id: str, task: str) -> AsyncIterator[str]:
         if self.reviews_plan:
-            reviewed = await self._reviewed(job_id, task)
-            if reviewed.startswith("STOP:"):
-                yield reviewed[5:]
-                return
-            task = reviewed
+            task = await self._reviewed(job_id, task)
         session = self._session_factory()
         try:
             await session.start()
