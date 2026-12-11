@@ -56,6 +56,9 @@ MAX_EXTENSIONS = 3   # how many times the person may say "continue" after the st
 # A site asking whether this is a robot. It is never solved here (no CAPTCHA solving, no tricks): the person is told instead.
 _HUMAN_CHECK = re.compile(r"bots use duckduckgo|confirm (?:this|that) .{0,40}human|verify (?:that )?you(?:'| a)re (?:a )?human|are you a robot|unusual traffic|captcha|n[ãa]o sou um rob[ôo]|tr[áa]fego incomum", re.IGNORECASE)
 MAX_CHECK_ASKS = 3
+_OPEN_WINDOW = re.compile(r"^\W*(?:abr\w*|navegador)\W*$", re.IGNORECASE)   # "abrir": the person would rather sign in themselves, in a window of the browser
+ENTERED = "\0entered"   # what _retry_login returns when the person signed in themselves
+HAND_HINT = " Se preferir entrar você mesmo, responda “abrir”: eu abro o navegador numa janela e você faz o login lá."
 DECLINED = "Tudo bem, parei por aqui: o site pediu uma verificação que não deu para passar. Peça de novo mais tarde, ou faça essa parte direto no site."
 BLOCKED = ("O site pediu uma verificação de que sou uma pessoa e eu não resolvo isso. Tente de novo daqui a pouco, ou ligue "
            "CHAKMATI_BROWSER_HEADLESS=0 para ver a janela e fazer a verificação você mesmo.")
@@ -555,6 +558,11 @@ class BrowserAgent:
                 if action["action"] == "done" and login_tries and any(is_secret_field(e) for e in snap.elements):
                     # a login was sent and the page still asks for the password: it was not accepted, whatever the model says (many sites show no error at all)
                     verdict = await self._retry_login(job_id, session, answers, secrets)
+                    if verdict == ENTERED:
+                        snap = await self._frame(job_id, session, "Continuando")
+                        login_tries = 0
+                        history.append("(the user signed in themselves in the browser window: go on with the task)")
+                        continue
                     if verdict is not None:
                         yield verdict
                         return
@@ -591,6 +599,11 @@ class BrowserAgent:
                     if login_tries and any(is_secret_field(e) for e in snap.elements):
                         # the last login left the page asking for the password again: sending the same data once more only repeats it
                         verdict = await self._retry_login(job_id, session, answers, secrets)
+                        if verdict == ENTERED:
+                            snap = await self._frame(job_id, session, "Continuando")
+                            login_tries = 0
+                            history.append("(the user signed in themselves in the browser window: go on with the task)")
+                            continue
                         if verdict is not None:
                             yield verdict
                             return
@@ -599,6 +612,14 @@ class BrowserAgent:
                     if isinstance(outcome, str) and outcome.startswith("STOP:"):
                         yield outcome[5:]
                         return
+                    if outcome == "HAND:":
+                        stopped = await self._by_hand(job_id, session)
+                        if stopped:
+                            yield stopped
+                            return
+                        snap = await self._frame(job_id, session, "Continuando")
+                        history.append("(the user signed in themselves in the browser window: go on with the task)")
+                        continue
                     history.append(outcome)
                     snap = await self._frame(job_id, session, "Entrando")
                     login_tries += any(is_secret_field(e) for e in snap.elements)
@@ -708,13 +729,44 @@ class BrowserAgent:
             await session.submit_code()
         return "(the verification code was typed and sent by the code step: the page after it shows whether it worked)"
 
+    async def _by_hand(self, job_id: str, session: Session) -> str | None:
+        """The person signs in themselves: the browser opens in a window (same profile), they enter there (user, password, code, whatever the site asks) and
+        press "Já resolvi". The Chakmati never sees any of it. None = they are in and the task goes on; a string = what to tell the person."""
+        try:
+            if not getattr(session, "visible", False):
+                await session.reopen_visible()
+        except Exception:
+            return "Não consegui abrir o navegador numa janela. Peça de novo e me passe o usuário e a senha aqui."
+        question = "Abri o navegador numa janela. Entre na sua conta lá (usuário, senha e código, se o site pedir) e depois toque em “Já resolvi”. Se não quiser, toque em “Não consegui”."
+        for _ in range(MAX_CHECK_ASKS):
+            await self._frame(job_id, session, "Esperando você entrar no navegador")
+            answer = await self._ask(job_id, "entrada", question, False, True)
+            if answer is None:
+                return "Não recebi o seu aviso a tempo, então parei. Peça de novo quando quiser continuar."
+            if answer == "nao":
+                return "Tudo bem, parei por aqui. Peça de novo quando quiser continuar."
+            snap = await self._frame(job_id, session, "Continuando")
+            waited = 0.0
+            while (code_page(snap) or any(is_secret_field(e) for e in snap.elements)) and waited < self._check_wait:
+                await asyncio.sleep(1.0)
+                waited += 1.0
+                snap = await self._frame(job_id, session, "Continuando")
+            if not (code_page(snap) or any(is_secret_field(e) for e in snap.elements)):
+                return None
+            question = "Ainda vejo a tela de entrada. Termine de entrar na janela do navegador e toque em “Já resolvi”, ou toque em “Não consegui”."
+        return "Parei: a tela de entrada continua aberta. Peça de novo quando estiver logado."
+
     async def _retry_login(self, job_id: str, session: Session, answers: dict, secrets: set) -> str | None:
         """The page still asks for the password after a login was sent. None = try again with new data (it is asked again); a string = what to tell the person."""
         stop = "Parei: o site não aceitou o usuário e a senha. Confira os dados e peça de novo quando quiser."
         if self._ask is None:
             return stop
         await self._frame(job_id, session, "O site não aceitou o login")
-        answer = await self._ask(job_id, "outro_login", "O site não aceitou o login: a página continua pedindo a senha. Quer informar outro usuário e senha? Responda sim ou não.", False)
+        can_hand = hasattr(session, "reopen_visible")
+        answer = await self._ask(job_id, "outro_login", "O site não aceitou o login: a página continua pedindo a senha. Quer informar outro usuário e senha? Responda sim ou não."
+                                 + (HAND_HINT if can_hand else ""), False)
+        if can_hand and answer is not None and _OPEN_WINDOW.match(answer):
+            return await self._by_hand(job_id, session) or ENTERED
         if _go_on(answer) is None:
             return stop
         for key in [k for k in answers if k in secrets or k in ("usuario", "senha")]:   # what was refused is forgotten: the next login asks again
@@ -768,7 +820,8 @@ class BrowserAgent:
         if known_pass:
             answers.setdefault("senha", answers[known_pass])
             secrets.add("senha")
-        wanted = ([("usuario", "Qual é o seu usuário (ou e-mail)?", False)] if user_field is not None else []) + [("senha", "Qual é a sua senha?", True)]
+        can_hand = self._ask is not None and hasattr(session, "reopen_visible")
+        wanted = ([("usuario", "Qual é o seu usuário (ou e-mail)?" + (HAND_HINT if can_hand else ""), False)] if user_field is not None else []) + [("senha", "Qual é a sua senha?", True)]
         for key, question, secret in wanted:
             if key in answers:
                 continue
@@ -778,6 +831,8 @@ class BrowserAgent:
             value = await self._ask(job_id, key, question, secret)
             if value is None:
                 return "STOP:Não recebi a sua resposta a tempo, então parei. Peça de novo quando quiser continuar."
+            if can_hand and key == "usuario" and _OPEN_WINDOW.match(value):
+                return "HAND:"
             answers[key] = value
             if secret:
                 secrets.add(key)
