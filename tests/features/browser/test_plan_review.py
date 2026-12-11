@@ -136,3 +136,41 @@ def test_the_handle_must_be_a_whole_part_of_the_path_not_a_piece_of_the_site_nam
     assert on_profile("https://www.instagram.com/maria.s/", "maria.s") and on_profile("https://www.tiktok.com/@maria.s", "maria.s")
     assert not on_profile("https://www.instagram.com/maria.s2/", "maria.s") and not on_profile("https://www.instagram.com/", "gram")
     assert not on_profile("https://www.instagram.com/p/Dgvax4muVNT/", "maria.s")
+
+
+# --- a request that names an item by kind only ("minha foto") is asked about, not guessed ----------------------------------------------------------------
+def test_which_one_is_asked_only_when_the_request_leaves_it_open():
+    from chakmati.features.browser.agent import needs_which
+    for vague in ("Navegue no instagram. Entre no meu perfil e clique na minha foto.", "abre o post", "mostra a mensagem", "open my photo"):
+        assert needs_which(vague), vague
+    for clear in ("clique na minha primeira foto", "abre a foto de perfil", "abre a última mensagem", "open the latest post", "abre a terceira foto", "baixa todas as fotos", "pesquise sobre gatos", "diga o título"):
+        assert not needs_which(clear), clear
+
+
+async def test_a_vague_item_is_asked_about_and_the_answer_shapes_the_goal(tmp_path):
+    events = []
+    llm = LLM("Abrir a primeira foto do perfil do usuário", STEPS, DONE)
+    agent, _, asked = build(tmp_path, llm, ["a primeira do perfil", "sim", "sim", "joaoteste"], events)
+    await run(agent, "Entre no meu perfil e clique na minha foto.")
+    assert [k for k, _, _ in asked][:3] == ["detalhe", "objetivo", "plano"]       # the question comes before the goal is even written
+    assert "Qual exatamente?" in asked[0][1] and asked[0][2] is False             # plain text: it can be answered by voice
+    assert "CLARIFIED by the user: a primeira do perfil" in llm.prompts[0] and "CLARIFIED by the user: a primeira do perfil" in llm.prompts[-1]
+    assert events.index("ask:detalhe") < events.index("start")
+
+
+async def test_the_model_may_ask_its_own_question_once(tmp_path):
+    events = []
+    llm = LLM("? Qual conversa: a do João ou a da Maria?", "Abrir a conversa do João", STEPS, DONE)
+    agent, _, asked = build(tmp_path, llm, ["a do João", "sim", "sim"], events)
+    await run(agent, "pesquise algo sobre gatos")
+    assert asked[0][0] == "detalhe" and asked[0][1] == "Qual conversa: a do João ou a da Maria?"
+    assert asked[1][0] == "objetivo" and "Abrir a conversa do João" in asked[1][1]
+
+
+async def test_a_model_that_keeps_asking_does_not_loop(tmp_path):
+    events = []
+    llm = LLM("? uma?", "? outra?", STEPS, DONE)
+    agent, _, asked = build(tmp_path, llm, ["x", "sim", "sim"], events)
+    await run(agent, "pesquise algo sobre gatos")
+    assert [k for k, _, _ in asked] == ["detalhe", "objetivo", "plano"]            # one question only; the goal falls back to the request
+    assert asked[1][1].startswith("Objetivo: pesquise algo sobre gatos")
