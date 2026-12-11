@@ -121,9 +121,10 @@ async def test_a_task_that_is_not_about_the_persons_own_page_never_asks_for_a_ha
 
 
 def test_what_counts_as_a_task_about_the_persons_own_page():
-    for yes in ("Navega no instagram. Abre meu perfil. Clica na minha primeira foto", "open my profile", "abre a minha conta", "mostra minhas fotos", "abre a própria conta"):
+    for yes in ("Navega no instagram. Abre meu perfil. Clica na minha primeira foto", "open my profile", "mostra minhas fotos", "abre a própria foto de perfil"):
         assert own_account_task(yes), yes
-    for no in ("pesquise sobre gatos", "abre o perfil do g1 no instagram", "compare preços de tênis"):
+    for no in ("pesquise sobre gatos", "abre o perfil do g1 no instagram", "compare preços de tênis",
+               "Faça login na minha conta. Acesse mensagens e abra a conversa com willian e envie o audio", "abre a minha conta"):   # logging in is not about a profile
         assert not own_account_task(no), no
 
 
@@ -140,11 +141,21 @@ def test_the_handle_must_be_a_whole_part_of_the_path_not_a_piece_of_the_site_nam
 
 # --- a request that names an item by kind only ("minha foto") is asked about, not guessed ----------------------------------------------------------------
 def test_which_one_is_asked_only_when_the_request_leaves_it_open():
-    from chakmati.features.browser.agent import needs_which
-    for vague in ("Navegue no instagram. Entre no meu perfil e clique na minha foto.", "abre o post", "mostra a mensagem", "open my photo"):
-        assert needs_which(vague), vague
-    for clear in ("clique na minha primeira foto", "abre a foto de perfil", "abre a última mensagem", "open the latest post", "abre a terceira foto", "baixa todas as fotos", "pesquise sobre gatos", "diga o título"):
-        assert not needs_which(clear), clear
+    from chakmati.features.browser.agent import which_kind
+    assert which_kind("Navegue no instagram. Entre no meu perfil e clique na minha foto.") == "foto"
+    assert which_kind("abre o post") == "post" and which_kind("open my photo") == "photo" and which_kind("mostra o vídeo") == "vídeo"
+    for clear in ("clique na minha primeira foto", "abre a foto de perfil", "open the latest post", "abre a terceira foto", "baixa todas as fotos", "pesquise sobre gatos", "diga o título",
+                  # the real request that was asked about photos: sending audio to a conversation is no choice of media
+                  "Navegue no instagram. Faça login na minha conta. Acesse mensagens e abra a conversa com willian e envie o audio: oi",
+                  "envie uma foto para o João", "acesse mensagens", "leia a mensagem mais recente"):
+        assert which_kind(clear) == "", clear
+
+
+def test_the_question_is_built_from_the_kind_the_request_names():
+    from chakmati.features.browser.agent import clarify_item
+    assert clarify_item("foto").startswith("Qual foto exatamente?") and "o avatar" in clarify_item("foto")
+    assert clarify_item("fotos").startswith("Qual foto exatamente?")
+    assert clarify_item("vídeo").startswith("Qual vídeo exatamente?") and "avatar" not in clarify_item("vídeo")      # nothing about photos for a video
 
 
 async def test_a_vague_item_is_asked_about_and_the_answer_shapes_the_goal(tmp_path):
@@ -153,7 +164,7 @@ async def test_a_vague_item_is_asked_about_and_the_answer_shapes_the_goal(tmp_pa
     agent, _, asked = build(tmp_path, llm, ["a primeira do perfil", "sim", "sim", "joaoteste"], events)
     await run(agent, "Entre no meu perfil e clique na minha foto.")
     assert [k for k, _, _ in asked][:3] == ["detalhe", "objetivo", "plano"]       # the question comes before the goal is even written
-    assert "Qual exatamente?" in asked[0][1] and asked[0][2] is False             # plain text: it can be answered by voice
+    assert "Qual foto exatamente?" in asked[0][1] and asked[0][2] is False             # plain text: it can be answered by voice
     assert "CLARIFIED by the user: a primeira do perfil" in llm.prompts[0] and "CLARIFIED by the user: a primeira do perfil" in llm.prompts[-1]
     assert events.index("ask:detalhe") < events.index("start")
 
@@ -174,3 +185,20 @@ async def test_a_model_that_keeps_asking_does_not_loop(tmp_path):
     await run(agent, "pesquise algo sobre gatos")
     assert [k for k, _, _ in asked] == ["detalhe", "objetivo", "plano"]            # one question only; the goal falls back to the request
     assert asked[1][1].startswith("Objetivo: pesquise algo sobre gatos")
+
+
+async def test_a_request_about_messages_gets_neither_the_photo_question_nor_the_handle_question(tmp_path):
+    events = []
+    llm = LLM("Enviar um áudio na conversa com willian", STEPS, DONE)
+    agent, _, asked = build(tmp_path, llm, ["sim", "sim"], events)
+    await run(agent, "Navegue no instagram. Faça login na minha conta. Acesse mensagens e abra a conversa com willian e envie o audio: oi")
+    assert [k for k, _, _ in asked] == ["objetivo", "plano"]                       # nothing about photos, no @ at the end
+
+
+async def test_the_handle_question_names_the_goal_it_is_for(tmp_path):
+    events = []
+    llm = LLM(GOAL, STEPS, DONE, DONE)
+    agent, _, asked = build(tmp_path, llm, ["sim", "sim", "@joaoteste"], events)
+    await run(agent, "Abre minha primeira foto do instagram")
+    handle = next(q for k, q, _ in asked if k == "perfil")
+    assert handle.startswith(f"Para «{GOAL}»: qual é o seu usuário (@)")
