@@ -156,6 +156,15 @@ def wants_voice(task: str) -> bool:
     return bool(_VOICE_ASK.search(task)) and bool(_SEND_VERB.search(task))
 
 
+_SPOKEN = re.compile(r"(?:[áa]udio|voz|voice|fal[ae]r?|diga|dizer)\b[^\"“”\n]{0,40}[\"“]([^\"”\n]{2,300})[\"”]", re.IGNORECASE)
+
+
+def spoken_phrase(task: str) -> str:
+    """The words to be said, when the request quotes them next to the audio (\"grave um áudio \"fala gordão\"\"); other quoted names (\"willian\", an icon label) are not it."""
+    found = _SPOKEN.search(task)
+    return found.group(1).strip() if found else ""
+
+
 def _plain(text: str) -> str:
     folded = unicodedata.normalize("NFKD", text.casefold())
     return " ".join(re.sub(r"[^\w\s]", " ", "".join(c for c in folded if not unicodedata.combining(c))).split())
@@ -518,6 +527,16 @@ class BrowserAgent:
     async def run(self, job_id: str, task: str) -> AsyncIterator[str]:
         if self.reviews_plan:
             task = await self._reviewed(job_id, task)
+        recorded = ""
+        if wants_voice(task) and (said := spoken_phrase(task)):
+            # the first objective of a voice message: the audio exists before the browser opens, made the same way as for WhatsApp
+            try:
+                recorded = await self._record(job_id, said)
+            except BrowserError as exc:
+                yield f"Não enviei o áudio: {exc}"
+                return
+            task += (f"\n\nAUDIO RECORDED (by the app, the file is ready, nothing to type or say): when you are in the conversation, press the icon that adds a photo or video "
+                     f"(label \"Add Photo or Video\" or similar) with the attach_voice action ({{\"action\":\"attach_voice\",\"id\":N}}), then press Send.")
         session = self._session_factory()
         self._live[job_id] = session
         try:
@@ -539,7 +558,7 @@ class BrowserAgent:
             login_tries = 0                                    # logins sent from this page that left it asking for the password again
             code_asks = 0                                      # times the person was asked for a verification code
             nudged: set[str] = set()                           # pages where the model was reminded, once, that a personal field is still empty
-            voice_attached, voice_pending, voice_nudged = False, False, False   # an audio was attached; it is not sent yet; the model was told so once
+            voice_attached, voice_pending, voice_nudged, attach_nudged = False, False, False, False   # an audio was attached; it is not sent yet; the model was told so once
             own, seen, own_nudges = own_account_task(task), [], 0   # a task about the person's own page: the addresses visited, and how often it was sent back
             while True:
                 if used >= budget:
@@ -621,6 +640,10 @@ class BrowserAgent:
                     voice_nudged = True
                     history.append("(the audio is attached but not sent: press Send, then check that the conversation shows the new message before finishing)")
                     continue
+                if action["action"] == "done" and recorded and not voice_attached and not attach_nudged:
+                    attach_nudged = True   # the audio is ready and nothing was attached: back to work once before giving up
+                    history.append("(you have not attached the audio yet: open Messages, open the conversation with the person named in the task, press the icon that adds a photo or video and use attach_voice, then Send; do not finish before that)")
+                    continue
                 if action["action"] == "done" and wants_voice(task) and not voice_attached:
                     # the model says it sent an audio and never attached one: whatever it says, nothing was sent
                     await self._frame(job_id, session, "Concluído")
@@ -694,7 +717,7 @@ class BrowserAgent:
                         typed_on, typed_password = snap.url, False
                     self._check_submit(action, snap, typed_password)
                     if action["action"] == "attach_voice":
-                        await self._attach_voice(job_id, session, action, task)
+                        await self._attach_voice(job_id, session, action, task, recorded)
                         voice_attached = voice_pending = True
                         note = "Áudio anexado: falta enviar"
                         history.append("(the audio file was attached to the conversation; press Send and check the new message appears)")
@@ -796,15 +819,22 @@ class BrowserAgent:
             await session.submit_code()
         return "(the verification code was typed and sent by the code step: the page after it shows whether it worked)"
 
-    async def _attach_voice(self, job_id: str, session: Session, action: dict, task: str) -> None:
-        """Makes the words into an audio file with the app's voice and gives it to the page through the attach icon. Only the person's own words are said."""
-        text = str(action.get("text") or "").strip()[:300]
-        if not spoken_in_task(text, task):
-            raise BrowserError("só digo as palavras que o usuário pediu: use o texto exato do pedido")
-        if self._speak is None or self._voice_dir is None:
-            raise BrowserError("não há voz instalada para gravar o áudio (Ajustes > Voz melhorada)")
+    async def _attach_voice(self, job_id: str, session: Session, action: dict, task: str, recorded: str = "") -> None:
+        """Gives the page the audio through the attach icon: the one recorded before the browser opened, or, when the request did not quote the words,
+        one made now from the words the model names (only the person's own words are said)."""
         if not hasattr(session, "attach_file"):
             raise BrowserError("este navegador não consegue anexar arquivos")
+        if not recorded:
+            text = str(action.get("text") or "").strip()[:300]
+            if not spoken_in_task(text, task):
+                raise BrowserError("só digo as palavras que o usuário pediu: use o texto exato do pedido")
+            recorded = await self._record(job_id, text)
+        await session.attach_file(int(action["id"]), recorded)
+
+    async def _record(self, job_id: str, text: str) -> str:
+        """The words as an audio file made with the app's voice (the same one used for WhatsApp), kept in the app's own folder. Returns its path."""
+        if self._speak is None or self._voice_dir is None:
+            raise BrowserError("não há voz instalada para gravar o áudio (Ajustes > Voz melhorada)")
         try:
             wav = await asyncio.to_thread(self._speak, text)
         except Exception as exc:
@@ -819,7 +849,7 @@ class BrowserAgent:
                 pass
         path = folder / f"{job_id}-{int(time.time())}.wav"
         path.write_bytes(wav)
-        await session.attach_file(int(action["id"]), str(path))
+        return str(path)
 
     async def _by_hand(self, job_id: str, session: Session) -> str | None:
         """The person signs in themselves: the browser opens in a window (same profile), they enter there (user, password, code, whatever the site asks) and

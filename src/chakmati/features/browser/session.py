@@ -252,6 +252,8 @@ class PlaywrightSession:
             )  # no stealth flags or user-agent changes: a site that asks for a human check gets a stop, not a workaround
         except Exception as exc:
             await self._pw.stop()
+            if "ProcessSingleton" in str(exc) or "profile is already in use" in str(exc):   # another Chrome holds the profile: the person is told what to close, not to install Chrome
+                raise BrowserError("O Chrome do Chakmati já está aberto numa janela. Feche essa janela (⌘Q) e peça de novo.") from exc
             raise BrowserError(f"não consegui abrir o Chrome (ele precisa estar instalado): {exc}") from exc
         self._closing = self._gone = False
         self._context.on("close", self._on_closed)
