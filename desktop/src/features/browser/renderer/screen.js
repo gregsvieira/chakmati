@@ -77,7 +77,7 @@
     if (!view) { shownSrc = ''; return; }
     const cur = view.current;
     $('screen-url').textContent = cur.url;
-    $('screen-note').textContent = cur.note;
+    $('screen-note').textContent = cur.plan ? `${cur.plan} · ${cur.note}` : cur.note;
     if (cur.image && cur.image !== shownSrc) {
       shownSrc = cur.image;
       const next = backImg;

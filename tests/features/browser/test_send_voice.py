@@ -325,3 +325,11 @@ async def test_once_the_audio_went_out_the_answer_is_the_apps_not_the_models(tmp
 def test_every_plan_is_told_to_look_things_up_with_the_sites_own_search_first():
     from chakmati.features.browser.agent import STEPS_SYSTEM
     assert "search box" in STEPS_SYSTEM and "look it up first" in STEPS_SYSTEM
+
+
+def test_a_bare_para_is_not_a_recipient():
+    from chakmati.features.browser.agent import recipient_of
+    task = ('Grave um áudio com "fala gordão, tudo bem?". Abra o meu Instagram. Use a busca das mensagens para achar a conversa com annndresantos e abra essa conversa. '
+            'Clique no ícone "Add Photo or Video", anexe o áudio gravado e clique em "Send".')
+    assert recipient_of(task, "fala gordão, tudo bem?") == "annndresantos"                          # not «achar»
+    assert recipient_of("use a busca para achar o contato") == ""

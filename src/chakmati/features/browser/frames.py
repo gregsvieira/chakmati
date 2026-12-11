@@ -20,13 +20,16 @@ class FrameStore:
             raise ValueError("invalid job id")
         return self._root / job_id
 
-    def add(self, job_id: str, jpeg: bytes, url: str, title: str, note: str) -> int:
+    def add(self, job_id: str, jpeg: bytes, url: str, title: str, note: str, plan: str = "") -> int:
         folder = self._dir(job_id)
         folder.mkdir(parents=True, exist_ok=True)
         step = len(self.list(job_id)) + 1
         (folder / f"{step}.jpg").write_bytes(jpeg)
         with (folder / "meta.jsonl").open("a", encoding="utf-8") as f:
-            f.write(json.dumps({"step": step, "url": url, "title": title, "note": note}, ensure_ascii=False) + "\n")
+            row = {"step": step, "url": url, "title": title, "note": note}
+            if plan:
+                row["plan"] = plan   # the line of the confirmed plan the agent is on
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
         self._prune(keep=job_id)
         return step
 

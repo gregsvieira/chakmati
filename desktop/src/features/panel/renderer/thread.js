@@ -37,7 +37,8 @@
     if (turn.actionId && !turn.text) return [];   // a proposal with nothing else to say: only its status line
     const text = turn.text || '…';
     const m = PLAN.exec(text);
-    if (!m) return [P.h('span', { class: 'turn-text' }, linkNodes(text))];
+    const where = turn.status === 'pending' && turn.shot && turn.shot.plan ? [P.h('span', { class: 'turn-plan' }, turn.shot.plan)] : [];   // the plan line it is on, under "Trabalhando nisso…"
+    if (!m) return [P.h('span', { class: 'turn-text' }, linkNodes(text)), ...where];
     const steps = m[1].trim().split('\n').map((l) => l.replace(/^\d+\.\s*/, ''));
     const open = turn.planOpen !== undefined ? turn.planOpen : turn.status === 'pending';
     const card = P.h('details', { class: 'plan', open, ontoggle: (e) => { turn.planOpen = e.currentTarget.open; } },
