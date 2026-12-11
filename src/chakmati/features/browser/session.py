@@ -217,7 +217,10 @@ async def open_profile_window(profile_dir: str, url: str) -> bool:
         url = check_navigable(url)
     except BrowserError:
         url = "https://www.google.com/"
-    proc = await asyncio.create_subprocess_exec("open", "-na", "Google Chrome", "--args", f"--user-data-dir={os.path.expanduser(profile_dir)}", url,
+    # The agent's Chrome (Playwright) keeps the profile's cookies under a throwaway key (--use-mock-keychain, --password-store=basic). A Chrome started
+    # without them looks for the real macOS Keychain key, cannot read those cookies, throws them away and starts logged out: the session would be lost.
+    proc = await asyncio.create_subprocess_exec("open", "-na", "Google Chrome", "--args", "--use-mock-keychain", "--password-store=basic",
+                                                f"--user-data-dir={os.path.expanduser(profile_dir)}", url,
                                                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
     return await proc.wait() == 0
 
