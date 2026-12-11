@@ -12,7 +12,7 @@ from chakmati.features.research.rankers import EmbeddingScorer
 from chakmati.features.files.store import AttachmentStore
 from chakmati.features.browser.frames import FrameStore
 from chakmati.features.browser.inputs import InputBroker
-from chakmati.features.browser.session import PlaywrightSession
+from chakmati.features.browser.session import PlaywrightSession, open_profile_window
 from chakmati.features.agenda.assistant import CalendarAssistant
 from chakmati.features.agenda.factory import build_calendar
 from chakmati.app.api import create_app
@@ -124,7 +124,8 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         frames = FrameStore(s.browser_frames_dir)
         inputs = InputBroker()
         browser_agent = BrowserAgent(llm, frames, lambda: PlaywrightSession(s.browser_profile, headless=s.browser_headless), max_steps=s.browser_max_steps,
-                                    search=search_backend, ask=inputs.ask, review=True)
+                                    search=search_backend, ask=inputs.ask, review=True,
+                                    reopen=lambda url: open_profile_window(s.browser_profile, url))
     catalog = ModelCatalog(s.ollama_url, configured=s.explain_model)  # which stronger model is installed (or named in CHAKMATI_EXPLAIN_MODEL), and fits
     worker_ref: list[Worker] = []
     attachments = AttachmentStore(s.attachments_dir)

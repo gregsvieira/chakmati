@@ -8,6 +8,9 @@
 
   const layoutFor = (width) => (width >= WIDE_MIN ? 'wide' : 'compact');
 
+  // The screen in the middle with the conversation under it: only in the wide window (the small card has no screen column) and only with something to show.
+  const stageFor = (layout, wanted, hasView) => (layout === 'wide' && wanted && hasView ? 'expanded' : '');
+
   // Adds a "screenshot" event to the turn's history. The picture of an older step is dropped once there are more than KEEP_IMAGES.
   function addShot(turn, event) {
     const shots = turn.shots || (turn.shots = []);
@@ -32,6 +35,6 @@
     return null;
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { WIDE_MIN, KEEP_IMAGES, MAX_STEPS, layoutFor, addShot, screenView };
-  else root.Shots = { layoutFor, addShot, screenView };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { WIDE_MIN, KEEP_IMAGES, MAX_STEPS, layoutFor, stageFor, addShot, screenView };
+  else root.Shots = { layoutFor, stageFor, addShot, screenView };
 })(typeof window !== 'undefined' ? window : globalThis);

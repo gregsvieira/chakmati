@@ -168,3 +168,39 @@ def test_only_the_apps_own_window_may_open_the_browser_and_only_for_a_real_job(t
     assert client.post(f"/jobs/{'b' * 32}/browser/open", headers=ui).status_code == 404           # no browser to show for it
     assert client.post("/jobs/not-a-job/browser/open", headers=ui).status_code == 404
     assert opened == ["a" * 32, "b" * 32]                                                  # a malformed id never reaches the engine
+
+
+# --- the button stays after the job: a plain Chrome window on the profile, at the last page ----------------------------------------------------------------
+async def test_after_the_job_the_button_opens_the_profile_at_the_last_page(tmp_path):
+    frames = FrameStore(tmp_path)
+    job = "f" * 32
+    frames.add(job, b"\xff\xd8x", "https://www.instagram.com/gregovieira/", "t", "Concluído")
+    opened = []
+
+    async def reopen(url):
+        opened.append(url)
+        return True
+    agent = BrowserAgent(Gate(), frames, lambda: FakeSession(), reopen=reopen)
+    assert await agent.show(job) is True and opened == ["https://www.instagram.com/gregovieira/"]
+    assert await agent.show("9" * 32) is False and len(opened) == 1          # a job with no pictures has no page to go back to
+    assert await BrowserAgent(Gate(), frames, lambda: FakeSession()).show(job) is False   # nothing wired to open it
+
+
+async def test_the_profile_window_is_chrome_on_the_agents_own_profile_and_only_http(tmp_path, monkeypatch):
+    from chakmati.features.browser import session as mod
+    calls = []
+
+    class Proc:
+        async def wait(self): return 0
+
+    async def fake_exec(*argv, **kw):
+        calls.append(argv)
+        return Proc()
+    monkeypatch.setattr(mod.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(mod.sys, "platform", "darwin")
+    assert await mod.open_profile_window(str(tmp_path / "prof"), "https://www.instagram.com/x/") is True
+    assert calls[-1] == ("open", "-na", "Google Chrome", "--args", f"--user-data-dir={tmp_path / 'prof'}", "https://www.instagram.com/x/")
+    await mod.open_profile_window(str(tmp_path / "prof"), "javascript:alert(1)")
+    assert calls[-1][-1] == "https://www.google.com/"                        # never anything but a web address
+    monkeypatch.setattr(mod.sys, "platform", "linux")
+    assert await mod.open_profile_window(str(tmp_path / "prof"), "https://a.test/") is False

@@ -94,3 +94,11 @@ test('the screen knows which job it is showing, for the "Abrir no Chrome" button
   assert.equal(screenView([turn], null).jobId, '');
   assert.equal(screenView([{ ...turn, status: 'done' }], 1).live, false);    // the button only shows while the job is live
 });
+
+test('the screen goes to the middle only in the wide window and only with something to show', () => {
+  const { stageFor } = require('../../../src/features/browser/shots');
+  assert.equal(stageFor('wide', true, true), 'expanded');
+  assert.equal(stageFor('wide', false, true), '');
+  assert.equal(stageFor('wide', true, false), '');       // nothing to show: back to the normal layout
+  assert.equal(stageFor('compact', true, true), '');     // the small card has no screen column
+});

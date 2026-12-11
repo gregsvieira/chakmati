@@ -11,6 +11,7 @@ import json
 import os
 import re
 import socket
+import sys
 import time
 from dataclasses import dataclass
 from urllib.parse import urlparse
@@ -205,6 +206,20 @@ def _guarded(method):
         self._last_url = self._here()   # where to come back to if the window goes away now
         return result
     return wrapper
+
+
+async def open_profile_window(profile_dir: str, url: str) -> bool:
+    """A plain Chrome window on the browser agent's own profile (its logins and cookies), at an address: for when the job is over and the person
+    wants to look, or to log out. Only http(s) addresses; macOS only. If a window of that profile is already open the new one joins it."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        url = check_navigable(url)
+    except BrowserError:
+        url = "https://www.google.com/"
+    proc = await asyncio.create_subprocess_exec("open", "-na", "Google Chrome", "--args", f"--user-data-dir={os.path.expanduser(profile_dir)}", url,
+                                                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+    return await proc.wait() == 0
 
 
 class PlaywrightSession:

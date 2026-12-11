@@ -328,7 +328,8 @@ def goal_steps(task: str) -> list[str]:
 
 
 class BrowserAgent:
-    def __init__(self, llm: ChatClient, frames: FrameStore, session_factory: Callable[[], Session], max_steps: int = 12, search=None, ask: Ask | None = None, check_wait: float = 15.0, review: bool = False):
+    def __init__(self, llm: ChatClient, frames: FrameStore, session_factory: Callable[[], Session], max_steps: int = 12, search=None, ask: Ask | None = None, check_wait: float = 15.0, review: bool = False, reopen=None):
+        self._reopen = reopen  # (address) -> opened? a plain Chrome window on the agent's profile, for a job that is over
         self.reviews_plan = review and ask is not None  # the person confirms the goal and then the steps before any browser opens
         self._check_wait = check_wait  # seconds to wait for the site to let the person through after "Já resolvi"
         self._ask = ask  # asks the person something in the conversation; None = nobody to ask
@@ -640,7 +641,9 @@ class BrowserAgent:
     async def show(self, job_id: str) -> bool:
         """The person asked to see the browser of a running job: it opens in a window. False when the job has no browser or it cannot be shown."""
         session = self._live.get(job_id)
-        if session is None or not hasattr(session, "open_window"):
+        if session is None:
+            return await self._look_back(job_id)
+        if not hasattr(session, "open_window"):
             return False
         try:
             await session.open_window()
@@ -648,6 +651,19 @@ class BrowserAgent:
             log.warning("browser: could not open the window (%s: %s)", type(exc).__name__, str(exc)[:200])
             return False
         return True
+
+    async def _look_back(self, job_id: str) -> bool:
+        """The job is over: a Chrome window on the same profile, at the last page it showed."""
+        if self._reopen is None:
+            return False
+        shots = self._frames.list(job_id)
+        if not shots:
+            return False
+        try:
+            return bool(await self._reopen(str(shots[-1].get("url") or "")))
+        except Exception as exc:
+            log.warning("browser: could not open the profile window (%s: %s)", type(exc).__name__, str(exc)[:200])
+            return False
 
     async def _more(self, job_id: str, session: Session, used: int, extensions: int) -> str | None:
         """The steps ran out: asks whether to go on from this page. None = stop (no, no answer, nobody to ask, or too many times); \"\" = go on as it was;
