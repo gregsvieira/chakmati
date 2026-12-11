@@ -166,6 +166,21 @@ def attach_icon(snap: Snapshot, action: dict) -> bool:
     return bool(element) and element.get("tag") != "input" and bool(_ATTACH_ICON.search(str(element.get("label") or "")))
 
 
+_SEND_LABEL = re.compile(r"^\W*(?:send|enviar|enviar mensagem|send message)\W*$", re.IGNORECASE)
+
+
+def send_button(snap: Snapshot, action: dict) -> bool:
+    """A click on the button that sends the message (labelled Send / Enviar)."""
+    if action.get("action") != "click":
+        return False
+    try:
+        ident = int(action["id"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    element = next((e for e in snap.elements if e.get("id") == ident), None)
+    return bool(element) and element.get("tag") != "input" and bool(_SEND_LABEL.search(str(element.get("label") or "").strip()))
+
+
 def wants_voice(task: str) -> bool:
     """The request is to send a voice message (\"envie o áudio…\")."""
     return bool(_VOICE_ASK.search(task)) and bool(_SEND_VERB.search(task))
@@ -576,7 +591,7 @@ class BrowserAgent:
             login_tries = 0                                    # logins sent from this page that left it asking for the password again
             code_asks = 0                                      # times the person was asked for a verification code
             nudged: set[str] = set()                           # pages where the model was reminded, once, that a personal field is still empty
-            voice_attached, voice_pending, voice_nudged, attach_nudged = False, False, False, False   # an audio was attached; it is not sent yet; the model was told so once
+            voice_attached, voice_pending, voice_nudged, attach_nudged, voice_sent = False, False, False, False, False   # an audio was attached; it is not sent yet; the model was told so once
             own, seen, own_nudges = own_account_task(task), [], 0   # a task about the person's own page: the addresses visited, and how often it was sent back
             while True:
                 if used >= budget:
@@ -738,6 +753,10 @@ class BrowserAgent:
                     self._check_submit(action, snap, typed_password)
                     if recorded and action["action"] == "type" and spoken_in_task(str(action.get("text") or ""), spoken):
                         raise BrowserError("o áudio já está gravado: não digite as palavras, anexe o áudio com attach_voice (ícone de foto ou vídeo) e envie")
+                    if voice_sent and action["action"] == "attach_voice":
+                        raise BrowserError("o áudio já foi enviado: confira na conversa que a mensagem de voz aparece e termine, sem anexar outra")
+                    if voice_pending and attach_icon(snap, action):
+                        raise BrowserError("o áudio já está anexado: aperte o botão de enviar (Send), não o ícone de foto ou vídeo de novo")
                     if action["action"] == "attach_voice":
                         await self._attach_voice(job_id, session, action, task, recorded)
                         voice_attached = voice_pending = True
@@ -746,8 +765,9 @@ class BrowserAgent:
                         snap = await self._frame(job_id, session, note)
                         continue
                     await self._do(session, action, snap, answers, secrets, task)
-                    if action["action"] == "click":
-                        voice_pending = False
+                    if voice_pending and send_button(snap, action):
+                        voice_pending, voice_sent = False, True
+                        history.append("(the audio was sent: check that the conversation now shows the voice message, then finish; do not attach or send it again)")
                     if action["action"] == "type" and any(e["id"] == int(action["id"]) and is_secret_field(e) for e in snap.elements):
                         typed_password = True
                         unsent = not action.get("enter")

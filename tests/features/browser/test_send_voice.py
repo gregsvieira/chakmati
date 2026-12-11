@@ -253,3 +253,24 @@ async def test_the_words_are_never_typed_as_a_text_message_when_an_audio_was_ask
     llm = LLM('{"action":"type","id":5,"text":"e ai paizão! Sou o chakmati"}', ATTACH, SEND, DONE)
     out = await run(build(tmp_path, s, llm))
     assert typed == [] and "attach_voice" in llm.prompts[1] and out == ["enviei o áudio"]
+
+
+async def test_after_the_send_the_audio_is_never_attached_or_sent_again(tmp_path):
+    s, llm = Session(), LLM(ATTACH, SEND, ATTACH, DONE)                                             # the model, after the send, tries to attach once more
+    out = await run(build(tmp_path, s, llm))
+    assert len(s.attached) == 1 and s.clicks == [6] and out == ["enviei o áudio"]
+    assert "já foi enviado" in llm.prompts[3]
+
+
+async def test_the_photo_icon_is_refused_while_the_audio_waits_to_be_sent(tmp_path):
+    s, llm = Session(), LLM(ATTACH, '{"action":"click","id":5}', SEND, DONE)                         # it presses the photo icon again instead of Send
+    out = await run(build(tmp_path, s, llm))
+    assert len(s.attached) == 1 and s.clicks == [6] and out == ["enviei o áudio"]
+    assert "aperte o botão de enviar" in llm.prompts[2]
+
+
+async def test_a_click_that_is_not_the_send_does_not_count_as_sent(tmp_path):
+    s, llm = Session(), LLM(ATTACH, '{"action":"click","id":99}', DONE, SEND, DONE)
+    out = await run(build(tmp_path, s, llm))
+    assert s.clicks == [99, 6] and "attached but not sent" in llm.prompts[3]                         # the stray click did not clear the wait: it was sent back before finishing
+    assert out == ["enviei o áudio"]
