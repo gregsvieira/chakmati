@@ -501,5 +501,15 @@ body[data-still] #panel[data-layout="wide"] #content, body[data-still] #panel[da
 .chip-x { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; }
 .chip-x:hover { background: var(--surface); color: var(--text); }
 #attached-note { margin: 0 2px 8px; font-size: 13px; color: var(--wine); }
-#screen-open { margin-left: auto; white-space: nowrap; }   /* "Abrir no Chrome", at the end of the Tela do Chakmati header */
-#screen-open[hidden] { display: none; }
+/* "Abrir no Chrome": an icon at the end of the Tela do Chakmati header (the header's arrow rule must not turn it around) */
+.fold #screen-open { margin-left: auto; transform: none; }
+#screen-open[hidden], #panel[data-right="folded"] #screen-open { display: none; }
+/* the screen in the middle, the conversation under it (click the picture; Esc or another click goes back) */
+#screen-viewport { cursor: zoom-in; }
+#panel[data-stage="expanded"] #screen-viewport { cursor: zoom-out; }
+#panel[data-layout="wide"][data-stage="expanded"] #content { grid-template-columns: var(--left) minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+#panel[data-layout="wide"][data-stage="expanded"] #topics { grid-row: 1 / span 2; }
+#panel[data-layout="wide"][data-stage="expanded"] #screen { grid-column: 2; grid-row: 1; align-items: center; border-left: 0; border-bottom: 1px solid var(--rule); }
+#panel[data-layout="wide"][data-stage="expanded"] #thread-section { grid-column: 2; grid-row: 2; }
+#panel[data-layout="wide"][data-stage="expanded"] #screen-view { width: min(100%, calc(46vh * 1.6)); }
+#panel[data-layout="wide"][data-stage="expanded"] #screen-warning { display: none; }

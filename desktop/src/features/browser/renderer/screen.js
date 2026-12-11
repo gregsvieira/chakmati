@@ -54,16 +54,25 @@
     openBtn.disabled = false;
     if (!res || !res.ok) $('screen-note').textContent = (res && res.error) || 'Não consegui abrir o navegador agora.';
   });
+  // the screen in the middle of the window with the conversation under it: click the picture (or Enter), Esc to go back
+  const viewport = $('screen-viewport');
+  P.stageWanted = false;
+  const toggleStage = () => { P.stageWanted = !P.stageWanted; renderScreen(); };
+  viewport.addEventListener('click', toggleStage);
+  viewport.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleStage(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && P.stageWanted) { P.stageWanted = false; renderScreen(); } });
   let frontImg = $('screen-img-a');
   let backImg = $('screen-img-b');
   let shownSrc = '';
   function renderScreen() {
     const view = Shots.screenView(thread, null);
+    $('panel').dataset.stage = Shots.stageFor($('panel').dataset.layout, P.stageWanted, !!view);
+    viewport.setAttribute('aria-label', P.stageWanted ? 'Voltar ao tamanho normal' : 'Expandir a tela');
     $('screen-empty').hidden = !!view;
     $('screen-view').hidden = !view;
     $('screen-live').hidden = !(view && view.live);
     $('fold-right-live').hidden = !(view && view.live);
-    openBtn.hidden = !(view && view.live && view.jobId);
+    openBtn.hidden = !(view && view.jobId);   // also after the job: it then opens Chrome on the same profile at the last page
     openBtn.dataset.job = (view && view.jobId) || '';
     if (!view) { shownSrc = ''; return; }
     const cur = view.current;
