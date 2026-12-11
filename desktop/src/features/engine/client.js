@@ -224,6 +224,13 @@ class EngineClient {
   reject(id) { return this._decide(id, 'reject'); }
 
   // The person's answer to something the browser asked ("qual é o seu usuário?", a password). Not stored here and not logged.
+  // "Abrir no Chrome": the browser of a running job opens in a window; closing that window does not stop the job.
+  async openBrowser(jobId) {
+    if (!ACTION_ID.test(String(jobId))) throw new Error('invalid request');
+    await this._request(`/jobs/${jobId}/browser/open`, { method: 'POST', headers: { ...UI } });
+    return { ok: true };
+  }
+
   async sendInput(jobId, requestId, value) {
     if (!ACTION_ID.test(String(jobId)) || !ACTION_ID.test(String(requestId))) throw new Error('invalid request');
     const text = String(value ?? '');

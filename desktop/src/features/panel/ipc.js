@@ -50,6 +50,10 @@ function register() {
 
   ipcMain.handle('panel:set-setting', (_e, payload) => (payload && settingsService.updateSetting(payload.key, payload.value) ? { ok: true } : { ok: false }));
 
+  ipcMain.handle('panel:open-browser', async (_e, jobId) => {
+    try { return await ctx.engine.openBrowser(jobId); } catch { return { ok: false, error: 'Não consegui abrir o navegador agora.' }; }
+  });
+
   ipcMain.handle('panel:input', async (_e, jobId, requestId, value) => {
     try { return await ctx.engine.sendInput(jobId, requestId, value); } catch { return { ok: false, error: 'Não consegui enviar a resposta. Tente de novo.' }; }
   });

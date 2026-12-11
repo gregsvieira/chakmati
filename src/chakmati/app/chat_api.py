@@ -142,6 +142,13 @@ def router(engine: Engine, store: JobStore, worker: Worker | None, frames: Frame
         stopped = worker.cancel(job_id) if worker is not None else False
         return {"ok": stopped}
 
+    @router.post("/jobs/{job_id}/browser/open", dependencies=[Depends(ui_only)])
+    async def open_browser(job_id: str):
+        """The person pressed "Abrir no Chrome": the browser of this job opens in a window. Closing it does not stop the job. Only the app's own window may ask."""
+        if not re.fullmatch(r"[0-9a-f]{32}", job_id) or not await engine.show_browser(job_id):
+            raise HTTPException(status_code=404, detail="this job has no browser to show")
+        return {"ok": True}
+
     @router.get("/jobs/{job_id}/stream")
     async def stream_job(job_id: str):
         if store.get(job_id) is None:

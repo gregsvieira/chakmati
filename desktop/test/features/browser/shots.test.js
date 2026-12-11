@@ -85,3 +85,12 @@ test('full fills the usable area exactly', () => {
   const wa = { x: 0, y: 38, width: 1512, height: 944 };
   assert.deepEqual(expandedBounds({ workArea: wa, mode: 'full' }), wa);
 });
+
+test('the screen knows which job it is showing, for the "Abrir no Chrome" button', () => {
+  const turn = { id: 't1', status: 'pending' };
+  addShot(turn, { step: 1, job_id: 'a'.repeat(32), image: 'x' });
+  addShot(turn, { step: 2, image: 'y' });                                    // a step without the job id keeps the screen working
+  assert.equal(screenView([turn], 1).jobId, 'a'.repeat(32));
+  assert.equal(screenView([turn], null).jobId, '');
+  assert.equal(screenView([{ ...turn, status: 'done' }], 1).live, false);    // the button only shows while the job is live
+});

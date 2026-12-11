@@ -329,6 +329,10 @@ class Engine:
                 if self._typing_delay:
                     await asyncio.sleep(self._typing_delay)
 
+    async def show_browser(self, job_id: str) -> bool:
+        """Opens the browser of a running job in a window for the person. False when there is none to show."""
+        return self._browser is not None and hasattr(self._browser, "show") and await self._browser.show(job_id)
+
     async def handle(self, text: str, attachments: list[str] | None = None) -> Reply:
         fixed = self._wake(text) or await self._confirmation(text) or canned_answer(text)
         if fixed is not None:

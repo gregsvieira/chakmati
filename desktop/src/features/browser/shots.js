@@ -11,7 +11,7 @@
   // Adds a "screenshot" event to the turn's history. The picture of an older step is dropped once there are more than KEEP_IMAGES.
   function addShot(turn, event) {
     const shots = turn.shots || (turn.shots = []);
-    const step = { step: event.step, note: event.note || '', url: event.url || '', title: event.title || '', image: event.image || '' };
+    const step = { step: event.step, note: event.note || '', url: event.url || '', title: event.title || '', image: event.image || '', jobId: event.job_id || '' };
     const at = shots.findIndex((s) => s.step === step.step);
     if (at >= 0) shots[at] = step; else shots.push(step);
     shots.sort((a, b) => a.step - b.step);
@@ -27,7 +27,7 @@
       const shots = turns[i].shots;
       if (!shots || !shots.length) continue;
       const chosen = picked != null && shots.find((s) => s.step === picked) ? shots.find((s) => s.step === picked) : shots[shots.length - 1];
-      return { turnId: turns[i].id, shots, current: chosen, live: turns[i].status === 'pending', total: shots.length };
+      return { turnId: turns[i].id, shots, current: chosen, live: turns[i].status === 'pending', total: shots.length, jobId: chosen.jobId || '' };
     }
     return null;
   }
