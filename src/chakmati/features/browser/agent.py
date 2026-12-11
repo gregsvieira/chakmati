@@ -184,6 +184,16 @@ def send_button(snap: Snapshot, action: dict) -> bool:
     return bool(element) and element.get("tag") != "input" and bool(_SEND_LABEL.search(str(element.get("label") or "").strip()))
 
 
+_RECIPIENT = re.compile(r"(?:conversa com|(?:envi\w+|mand\w+|send|manda\w*)\b[^.\"“”]{0,40}?\b(?:para|pro|pra|to)|\bpara)\s+(?:o\s+|a\s+|the\s+)?[\"“]?(@?[\w.\-]{2,40})", re.IGNORECASE)
+
+
+def recipient_of(task: str, spoken: str = "") -> str:
+    """Who the request says the message goes to (\"conversa com willian\", \"envie para o teamsenna\"), or \"\": read outside the words to be said."""
+    text = task.replace(spoken, " ") if spoken else task
+    found = _RECIPIENT.search(text)
+    return found.group(1).strip(".-") if found else ""
+
+
 def wants_voice(task: str) -> bool:
     """The request is to send a voice message (\"envie o áudio…\")."""
     return bool(_VOICE_ASK.search(task)) and bool(_SEND_VERB.search(task))
@@ -760,6 +770,16 @@ class BrowserAgent:
                         raise BrowserError("o áudio já foi enviado: confira na conversa que a mensagem de voz aparece e termine, sem anexar outra")
                     if voice_pending and attach_icon(snap, action):
                         raise BrowserError("o áudio já está anexado: aperte o botão de enviar (Send), não o ícone de foto ou vídeo de novo")
+                    if voice_pending and send_button(snap, action):
+                        # a message that goes to a person cannot be taken back: the person looks at the open conversation and says so before it goes
+                        who = recipient_of(task, spoken)
+                        confirm = await self._ask(job_id, "envio", f"O áudio «{spoken or 'gravado'}» está anexado na conversa que está aberta na tela. "
+                                                  + (f"Você pediu para enviar para «{who}»: confira o nome no topo da conversa. " if who else "Confira para quem é a conversa. ")
+                                                  + "Posso enviar? Responda sim, ou não para cancelar.", False)
+                        if confirm is None or not _YES.match(confirm):
+                            await self._frame(job_id, session, "Envio cancelado")
+                            yield "Não enviei o áudio: você não confirmou o envio."
+                            return
                     if action["action"] == "attach_voice":
                         await self._attach_voice(job_id, session, action, task, recorded)
                         voice_attached = voice_pending = True

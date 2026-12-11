@@ -43,8 +43,15 @@ class LLM:
         return self.replies.pop(0)
 
 
-def build(tmp_path, session, llm, speak=lambda text: b"RIFF" + text.encode()):
-    return BrowserAgent(llm, FrameStore(tmp_path / "frames"), lambda: session, speak=speak, voice_dir=tmp_path / "voice")
+def build(tmp_path, session, llm, speak=lambda text: b"RIFF" + text.encode(), reply="sim"):
+    agent = BrowserAgent(llm, FrameStore(tmp_path / "frames"), lambda: session, speak=speak, voice_dir=tmp_path / "voice")
+    agent.asked = []
+
+    async def ask(job_id, key, prompt, secret, confirm=False):
+        agent.asked.append((key, prompt))
+        return reply
+    agent._ask = ask                       # the person's answer to the question before the send
+    return agent
 
 
 async def run(agent, task=TASK):
@@ -283,3 +290,27 @@ def test_a_site_named_as_the_place_where_it_happens_is_opened_not_searched_for()
     assert start_url("manda um oi pelo Instagram para o João") == ig and start_url("send it on instagram") == ig
     assert start_url("pesquise sobre gatos") == DEFAULT_START                                        # no site named: the search as before
     assert start_url("grave um áudio e fale sobre instagram") == DEFAULT_START                       # a site as a subject is not a place
+
+
+async def test_before_the_send_the_person_is_asked_and_told_who_it_was_for(tmp_path):
+    s, llm = Session(), LLM(ATTACH, SEND, DONE)
+    agent = build(tmp_path, s, llm)
+    out = await run(agent, 'Grave um áudio com "fala gordão" e envie para o teamsenna no Instagram.')
+    (key, prompt), = agent.asked
+    assert key == "envio" and "fala gordão" in prompt and "«teamsenna»" in prompt and "confira o nome no topo" in prompt
+    assert s.clicks == [6] and out == ["enviei o áudio"]
+
+
+async def test_without_a_yes_the_audio_is_never_sent(tmp_path):
+    for reply in ("não", "talvez", None):
+        s, llm = Session(), LLM(ATTACH, SEND, DONE)
+        out = await run(build(tmp_path, s, llm, reply=reply), 'Grave um áudio com "fala gordão" e envie para o teamsenna no Instagram.')
+        assert s.clicks == [] and out == ["Não enviei o áudio: você não confirmou o envio."], reply
+
+
+def test_who_the_message_is_for_is_read_from_the_request_outside_the_words_to_say():
+    from chakmati.features.browser.agent import recipient_of
+    assert recipient_of('Grave um áudio com "oi" e envie para o teamsenna no Instagram.', "oi") == "teamsenna"
+    assert recipient_of("Abra a conversa com willian. Anexe o áudio") == "willian"
+    assert recipient_of('Grave um áudio com "fala para o João vir" e envie pro Pedro', "fala para o João vir") == "Pedro"   # the words to say are not the recipient
+    assert recipient_of("diga o título da página") == ""
