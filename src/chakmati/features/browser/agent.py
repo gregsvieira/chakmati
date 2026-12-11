@@ -56,6 +56,8 @@ def start_url(task: str) -> str:
         if re.search(rf"\b(?:no|na|em|pelo|pela|via|on|in|at|through)\s+(?:o\s+|a\s+|the\s+)?{re.escape(name)}\b", lowered):
             return url
     return DEFAULT_START
+LIVE_INTERVAL = 1.0           # seconds between fresh pictures of the page while the job works: the screen looks alive
+FRAMES_KEEP_AFTER_END = 45.0  # the pictures of a finished job are deleted this long after it ends (the panel has time to take the last ones)
 MAX_REPEATS = 2
 MAX_EXTENSIONS = 3   # how many times the person may say "continue" after the steps run out
 # A site asking whether this is a robot. It is never solved here (no CAPTCHA solving, no tricks): the person is told instead.
@@ -566,6 +568,17 @@ class BrowserAgent:
         self._frames.add(job_id, await session.screenshot(), snap.url, snap.title, note, plan=self._plan_now.get(job_id, ""))
         return snap
 
+    async def _live_frames(self, job_id: str, session: Session) -> None:
+        """While the job works, the picture of its current step is refreshed every LIVE_INTERVAL seconds."""
+        while True:
+            await asyncio.sleep(LIVE_INTERVAL)
+            try:
+                self._frames.refresh(job_id, await session.screenshot())
+            except asyncio.CancelledError:
+                raise
+            except Exception:   # a page that is changing, a window being swapped: the next tick takes it
+                pass
+
     async def run(self, job_id: str, task: str) -> AsyncIterator[str]:
         if self.reviews_plan:
             task = await self._reviewed(job_id, task)
@@ -584,8 +597,10 @@ class BrowserAgent:
             self._plan_now[job_id] = f"Passo 1 de {len(plan)}: {plan[0]}"
         session = self._session_factory()
         self._live[job_id] = session
+        ticker = None
         try:
             await session.start()
+            ticker = asyncio.create_task(self._live_frames(job_id, session))
             start, found = start_url(task), ""
             if start == DEFAULT_START and self._search is not None:
                 start, found = await self._searched(task, start)
@@ -821,6 +836,12 @@ class BrowserAgent:
         finally:
             self._live.pop(job_id, None)
             self._plan_now.pop(job_id, None)
+            if ticker is not None:
+                ticker.cancel()
+            try:   # the pictures of this session are deleted a little after it ends, whatever way it ended
+                asyncio.get_running_loop().call_later(FRAMES_KEEP_AFTER_END, self._frames.clear, job_id)
+            except RuntimeError:
+                self._frames.clear(job_id)
             await session.close()
 
     async def show(self, job_id: str) -> bool:

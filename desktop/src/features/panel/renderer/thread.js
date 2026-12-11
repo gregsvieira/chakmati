@@ -197,7 +197,7 @@
     api.onMessage(({ id, event }) => {
       const turn = thread.find((t) => t.id === id);
       if (!turn) return;
-      if (event.type === 'screenshot') { Shots.addShot(turn, event); P.pickedStep = null; turn.text = turn.text || 'Usando o navegador…'; }
+      if (event.type === 'screenshot') { Shots.addShot(turn, event); if (!event.rev) P.pickedStep = null; turn.text = turn.text || 'Usando o navegador…'; }
       else if (event.type === 'input') {
         turn.ask = { job_id: event.job_id, request_id: event.request_id, prompt: event.prompt, secret: !!event.secret, confirm: !!event.confirm };
         turn.askEl = null; turn.askSent = false; turn.focusAsk = true;

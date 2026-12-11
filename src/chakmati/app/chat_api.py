@@ -51,7 +51,7 @@ def router(engine: Engine, store: JobStore, worker: Worker | None, frames: Frame
         The text comes from the job row (`partial`, then `result`), so a client that connects
         late, or reconnects, still receives everything from the beginning."""
         sent = 0
-        frames_sent = 0
+        revs: dict[int, int] = {}   # the version of each picture the client has: a step whose picture was refreshed is sent again
         asked = None  # the question of the browser agent that the client has been told about
         last_status = None
         waited = 0.0
@@ -64,9 +64,10 @@ def router(engine: Engine, store: JobStore, worker: Worker | None, frames: Frame
                 last_status = job.status
                 yield {"type": "status", "status": job.status}
             if frames is not None:  # the browser's screenshots, one event per step, as they are taken
-                for frame in frames.list(job_id)[frames_sent:]:
-                    yield {"type": "screenshot", "job_id": job_id, **frame}
-                    frames_sent += 1
+                for frame in frames.list(job_id):
+                    if revs.get(frame["step"]) != frame.get("rev", 0):
+                        revs[frame["step"]] = frame.get("rev", 0)
+                        yield {"type": "screenshot", "job_id": job_id, **frame}
             if inputs is not None:  # the agent is waiting for something only the person can say (a user name, a password)
                 waiting = inputs.pending(job_id)
                 if waiting is not None and waiting.id != asked:
