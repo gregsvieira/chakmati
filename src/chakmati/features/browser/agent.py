@@ -230,12 +230,23 @@ def describe(action: dict, secrets: frozenset = frozenset()) -> str:
     return "Concluindo"
 
 
-OBJECTIVE_SYSTEM = ("Write the goal of the user's request as ONE short sentence in the user's language, starting with an infinitive verb (for example: Abrir a foto própria do usuário). "
-                    "When the request says my/minha/meu, say it is the user's OWN (do próprio usuário). Reply with the sentence only.")
+OBJECTIVE_SYSTEM = ("Write the goal of the user's request as ONE short sentence in the user's language, starting with an infinitive verb (for example: Ler o título da página do g1). "
+                    "When the request says my/minha/meu, say it is the user's OWN (do próprio usuário). If the request leaves open WHICH item is meant (which photo, message, product, "
+                    "page), do not guess: reply with a question mark, a space, and ONE short question in the user's language that lists the options. Reply with that line only.")
+# An item named by kind only ("minha foto", "o post") when the request does not say which one: the person is asked, not guessed for.
+_ITEM = re.compile(r"\b(?:fotos?|imagens?|photos?|posts?|publica[çc][õo]es|v[íi]deos?|reels?|mensagem|mensagens|e-?mails?)\b", re.IGNORECASE)
+_WHICH = re.compile(r"\b(?:primeir\w+|segund\w+|terceir\w+|[úu]ltim\w+|mais (?:recente|antig\w+|nov\w+)|\d+[ºªo°]?|first|second|third|last|latest|newest|oldest|"
+                    r"de perfil|do perfil de|avatar|profile (?:picture|photo)|todas?|todos|all|qualquer|any)\b", re.IGNORECASE)
+CLARIFY_ITEM = "Qual exatamente? Por exemplo: a primeira do perfil (a mais recente), a foto de perfil (o avatar), ou outra (diga qual)."
 STEPS_SYSTEM = ("List the browser steps that reach this goal, as a numbered list of at most 6 short lines in the user's language, one action per line. "
                 "Logging in, a code or a human check are done by the user in the conversation or on the page, never by guessing. Reply with the list only.")
 MAX_REVIEW_CHARS = 300
 _OWN = re.compile(r"\b(?:meu|minha|meus|minhas|my)\s+(?:\w+\s+){0,2}(?:perfil|foto|fotos|post|posts|conta|profile|photos?|account)\b|\bpr[óo]pri[oa]\b.{0,25}\b(?:perfil|foto|conta)\b", re.IGNORECASE)
+
+
+def needs_which(task: str) -> bool:
+    """The request names an item by kind (a photo, a post, a message) and not which one: \"clique na minha foto\"."""
+    return bool(_ITEM.search(task)) and not _WHICH.search(task) and "CLARIFIED" not in task
 
 
 def own_account_task(task: str) -> bool:
@@ -330,7 +341,19 @@ class BrowserAgent:
     async def _reviewed(self, job_id: str, task: str) -> str:
         """Two rounds before the browser opens: the goal, then the steps for it, each confirmed or changed by the person. Returns the task with
         both attached. Only the person's own words change anything: a yes, a no or no answer leaves the draft as it is."""
-        goal = await self._draft(OBJECTIVE_SYSTEM, task, one_line=True) or task.strip()[:MAX_REVIEW_CHARS]
+        question = f"Sobre o pedido: {CLARIFY_ITEM}" if needs_which(task) else ""
+        goal = ""
+        if not question:
+            goal = await self._draft(OBJECTIVE_SYSTEM, task, one_line=True)
+            if goal.startswith("?"):   # the model saw two readings of the request: its own question, once
+                question, goal = goal.lstrip("? ").strip()[:200], ""
+        if question:
+            said = _own_words(await self._ask(job_id, "detalhe", question, False))
+            if said:
+                task = f"{task}\nCLARIFIED by the user: {said}"
+            goal = await self._draft(OBJECTIVE_SYSTEM, task, one_line=True)
+            goal = "" if goal.startswith("?") else goal
+        goal = goal or task.strip()[:MAX_REVIEW_CHARS]
         said = await self._ask(job_id, "objetivo", f"Objetivo: {goal}\nEstá certo? Responda sim, ou escreva o objetivo como você quer.", False)
         goal = _own_words(said) or goal
         steps = await self._draft(STEPS_SYSTEM + f"\nGoal: {goal}", task, one_line=False) or "\n".join(f"{i}. {t}" for i, t in enumerate(self.plan(task)[:-1], 1))
