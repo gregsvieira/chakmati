@@ -124,7 +124,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         frames = FrameStore(s.browser_frames_dir)
         inputs = InputBroker()
         browser_agent = BrowserAgent(llm, frames, lambda: PlaywrightSession(s.browser_profile, headless=s.browser_headless), max_steps=s.browser_max_steps,
-                                    search=search_backend, ask=inputs.ask)
+                                    search=search_backend, ask=inputs.ask, review=True)
     catalog = ModelCatalog(s.ollama_url, configured=s.explain_model)  # which stronger model is installed (or named in CHAKMATI_EXPLAIN_MODEL), and fits
     worker_ref: list[Worker] = []
     attachments = AttachmentStore(s.attachments_dir)

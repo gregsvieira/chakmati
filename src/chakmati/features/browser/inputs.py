@@ -31,7 +31,7 @@ class InputBroker:
 
     async def ask(self, job_id: str, key: str, prompt: str, secret: bool = False, confirm: bool = False) -> str | None:
         """The person's answer, or None if none came in time (or the job was cancelled)."""
-        request = Request(uuid.uuid4().hex, job_id, key, prompt[:300], bool(secret), bool(confirm), asyncio.get_running_loop().create_future())
+        request = Request(uuid.uuid4().hex, job_id, key, prompt[:1000], bool(secret), bool(confirm), asyncio.get_running_loop().create_future())
         self._pending[job_id] = request
         try:
             return await asyncio.wait_for(request.future, self._timeout)
