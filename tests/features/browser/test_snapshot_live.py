@@ -59,3 +59,18 @@ async def test_a_page_that_redirects_while_it_is_read_is_waited_for(tmp_path):
         assert snap.url.startswith("https://example.test/")   # (the point: no "Execution context was destroyed"; which of the two pages it caught is a matter of timing)
     finally:
         await s.close()
+
+
+ICONS = """<html><body>
+<div role="button" tabindex="0" id="img"><svg aria-label="Add Photo or Video" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg></div>
+<div role="button" tabindex="0" id="mic"><svg aria-label="Voice Clip" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg></div>
+<div role="button" tabindex="0" id="plain"><img alt="Gallery" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div>
+<button>Send</button>
+</body></html>"""
+
+
+async def test_an_icon_button_is_named_by_the_label_of_the_picture_inside_it(session):
+    await session._page.set_content(ICONS)
+    labels = [e["label"] for e in (await session.snapshot()).elements]
+    assert "Add Photo or Video" in labels and "Voice Clip" in labels and "Gallery" in labels      # not an empty box the model has to guess at
+    assert "Send" in labels

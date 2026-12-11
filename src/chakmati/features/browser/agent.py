@@ -151,9 +151,48 @@ _SEND_VERB = re.compile(r"\b(?:envi\w+|mand\w+|send|grav\w+)\b", re.IGNORECASE)
 VOICE_KEEP_SECONDS = 24 * 3600
 
 
+_ATTACH_ICON = re.compile(r"\b(?:add photo|photo or video|photo|video|image|imagem|foto|v[íi]deo|anexar|attach|gallery|galeria)\b", re.IGNORECASE)
+
+
+def attach_icon(snap: Snapshot, action: dict) -> bool:
+    """A plain click on the icon that adds a photo or video: with the audio recorded, that click is the attach (a bare click only opens a chooser nobody can use)."""
+    if action.get("action") != "click":
+        return False
+    try:
+        ident = int(action["id"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    element = next((e for e in snap.elements if e.get("id") == ident), None)
+    return bool(element) and element.get("tag") != "input" and bool(_ATTACH_ICON.search(str(element.get("label") or "")))
+
+
+_SEND_LABEL = re.compile(r"^\W*(?:send|enviar|enviar mensagem|send message)\W*$", re.IGNORECASE)
+
+
+def send_button(snap: Snapshot, action: dict) -> bool:
+    """A click on the button that sends the message (labelled Send / Enviar)."""
+    if action.get("action") != "click":
+        return False
+    try:
+        ident = int(action["id"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    element = next((e for e in snap.elements if e.get("id") == ident), None)
+    return bool(element) and element.get("tag") != "input" and bool(_SEND_LABEL.search(str(element.get("label") or "").strip()))
+
+
 def wants_voice(task: str) -> bool:
     """The request is to send a voice message (\"envie o áudio…\")."""
     return bool(_VOICE_ASK.search(task)) and bool(_SEND_VERB.search(task))
+
+
+_SPOKEN = re.compile(r"(?:[áa]udio|voz|voice|fal[ae]r?|diga|dizer)\b[^\"“”\n]{0,40}[\"“]([^\"”\n]{2,300})[\"”]", re.IGNORECASE)
+
+
+def spoken_phrase(task: str) -> str:
+    """The words to be said, when the request quotes them next to the audio (\"grave um áudio \"fala gordão\"\"); other quoted names (\"willian\", an icon label) are not it."""
+    found = list(_SPOKEN.finditer(task))
+    return found[-1].group(1).strip() if found else ""   # the last one: what the person wrote when they reviewed the plan wins over the first draft of the request
 
 
 def _plain(text: str) -> str:
@@ -276,6 +315,9 @@ def clarify_item(kind: str) -> str:
     return f"Qual {kind.rstrip('s')} exatamente? Por exemplo: o mais recente, ou outro (diga qual)."
 STEPS_SYSTEM = ("List the browser steps that reach this goal, as a numbered list of at most 6 short lines in the user's language, one action per line. "
                 "Logging in, a code or a human check are done by the user in the conversation or on the page, never by guessing. Reply with the list only.")
+VOICE_FACTS = (" This is a desktop browser, never a phone app. The Chakmati itself records the audio from the quoted words, with its own voice (the way it does for WhatsApp), BEFORE the browser opens: "
+               "do not use a microphone button or ask the user to record anything, and the first step is to record it. In the conversation the audio is attached with the icon that adds a photo "
+               "or video (label \"Add Photo or Video\"), not a paperclip or a plus sign, and then sent with the Send button.")
 MAX_REVIEW_CHARS = 300
 _OWN = re.compile(r"\b(?:meu|minha|meus|minhas|my)\s+(?:\w+\s+){0,2}(?:perfil|foto|fotos|post|posts|profile|photos?)\b|\bpr[óo]pri[oa]\b.{0,25}\b(?:perfil|foto)\b", re.IGNORECASE)
 
@@ -407,7 +449,7 @@ class BrowserAgent:
         goal = goal or task.strip()[:MAX_REVIEW_CHARS]
         said = await self._ask(job_id, "objetivo", f"Objetivo: {goal}\nEstá certo? Responda sim, ou escreva o objetivo como você quer.", False)
         goal = _own_words(said) or goal
-        steps = await self._draft(STEPS_SYSTEM + f"\nGoal: {goal}", task, one_line=False) or "\n".join(f"{i}. {t}" for i, t in enumerate(self.plan(task)[:-1], 1))
+        steps = await self._draft(STEPS_SYSTEM + (VOICE_FACTS if wants_voice(task) else "") + f"\nGoal: {goal}", task, one_line=False) or "\n".join(f"{i}. {t}" for i, t in enumerate(self.plan(task)[:-1], 1))
         said = await self._ask(job_id, "plano", f"Passos para «{goal}»:\n{steps}\nPosso seguir? Responda sim, ou diga o que mudar.", False)
         changed = _own_words(said)
         note = f"\nCHANGE REQUESTED BY THE USER TO THE PLAN: {changed}" if changed else ""
@@ -518,6 +560,16 @@ class BrowserAgent:
     async def run(self, job_id: str, task: str) -> AsyncIterator[str]:
         if self.reviews_plan:
             task = await self._reviewed(job_id, task)
+        recorded, spoken = "", ""
+        if wants_voice(task) and (said := spoken_phrase(task)):
+            # the first objective of a voice message: the audio exists before the browser opens, made the same way as for WhatsApp
+            try:
+                recorded, spoken = await self._record(job_id, said), said
+            except BrowserError as exc:
+                yield f"Não enviei o áudio: {exc}"
+                return
+            task += (f"\n\nAUDIO RECORDED (by the app, the file is ready, nothing to type or say): when you are in the conversation, press the icon that adds a photo or video "
+                     f"(label \"Add Photo or Video\" or similar) with the attach_voice action ({{\"action\":\"attach_voice\",\"id\":N}}), then press Send.")
         session = self._session_factory()
         self._live[job_id] = session
         try:
@@ -539,7 +591,7 @@ class BrowserAgent:
             login_tries = 0                                    # logins sent from this page that left it asking for the password again
             code_asks = 0                                      # times the person was asked for a verification code
             nudged: set[str] = set()                           # pages where the model was reminded, once, that a personal field is still empty
-            voice_attached, voice_pending, voice_nudged = False, False, False   # an audio was attached; it is not sent yet; the model was told so once
+            voice_attached, voice_pending, voice_nudged, attach_nudged, voice_sent = False, False, False, False, False   # an audio was attached; it is not sent yet; the model was told so once
             own, seen, own_nudges = own_account_task(task), [], 0   # a task about the person's own page: the addresses visited, and how often it was sent back
             while True:
                 if used >= budget:
@@ -621,6 +673,10 @@ class BrowserAgent:
                     voice_nudged = True
                     history.append("(the audio is attached but not sent: press Send, then check that the conversation shows the new message before finishing)")
                     continue
+                if action["action"] == "done" and recorded and not voice_attached and not attach_nudged:
+                    attach_nudged = True   # the audio is ready and nothing was attached: back to work once before giving up
+                    history.append("(you have not attached the audio yet: open Messages, open the conversation with the person named in the task, press the icon that adds a photo or video and use attach_voice, then Send; do not finish before that)")
+                    continue
                 if action["action"] == "done" and wants_voice(task) and not voice_attached:
                     # the model says it sent an audio and never attached one: whatever it says, nothing was sent
                     await self._frame(job_id, session, "Concluído")
@@ -683,6 +739,8 @@ class BrowserAgent:
                     login_tries += any(is_secret_field(e) for e in snap.elements)
                     unsent = False
                     continue
+                if recorded and not voice_attached and attach_icon(snap, action):
+                    action = {"action": "attach_voice", "id": action["id"]}   # the model pressed the icon instead of using the attach action: the same thing
                 repeats = repeats + 1 if action == last else 0
                 last = action
                 if repeats >= MAX_REPEATS:
@@ -693,16 +751,23 @@ class BrowserAgent:
                     if snap.url != typed_on:
                         typed_on, typed_password = snap.url, False
                     self._check_submit(action, snap, typed_password)
+                    if recorded and action["action"] == "type" and spoken_in_task(str(action.get("text") or ""), spoken):
+                        raise BrowserError("o áudio já está gravado: não digite as palavras, anexe o áudio com attach_voice (ícone de foto ou vídeo) e envie")
+                    if voice_sent and action["action"] == "attach_voice":
+                        raise BrowserError("o áudio já foi enviado: confira na conversa que a mensagem de voz aparece e termine, sem anexar outra")
+                    if voice_pending and attach_icon(snap, action):
+                        raise BrowserError("o áudio já está anexado: aperte o botão de enviar (Send), não o ícone de foto ou vídeo de novo")
                     if action["action"] == "attach_voice":
-                        await self._attach_voice(job_id, session, action, task)
+                        await self._attach_voice(job_id, session, action, task, recorded)
                         voice_attached = voice_pending = True
                         note = "Áudio anexado: falta enviar"
                         history.append("(the audio file was attached to the conversation; press Send and check the new message appears)")
                         snap = await self._frame(job_id, session, note)
                         continue
                     await self._do(session, action, snap, answers, secrets, task)
-                    if action["action"] == "click":
-                        voice_pending = False
+                    if voice_pending and send_button(snap, action):
+                        voice_pending, voice_sent = False, True
+                        history.append("(the audio was sent: check that the conversation now shows the voice message, then finish; do not attach or send it again)")
                     if action["action"] == "type" and any(e["id"] == int(action["id"]) and is_secret_field(e) for e in snap.elements):
                         typed_password = True
                         unsent = not action.get("enter")
@@ -713,6 +778,7 @@ class BrowserAgent:
                     history.append(f"{note} -> refused: {exc}")
                     note = f"{note} (recusado: {exc})"
                 except Exception as exc:  # a click on something that vanished, a timeout, a closed page
+                    log.warning("browser: %s failed (%s: %s)", action.get("action"), type(exc).__name__, str(exc)[:200])
                     history.append(f"{note} -> failed: {type(exc).__name__}")
                     note = f"{note} (não funcionou)"
                 snap = await self._frame(job_id, session, note)
@@ -796,15 +862,22 @@ class BrowserAgent:
             await session.submit_code()
         return "(the verification code was typed and sent by the code step: the page after it shows whether it worked)"
 
-    async def _attach_voice(self, job_id: str, session: Session, action: dict, task: str) -> None:
-        """Makes the words into an audio file with the app's voice and gives it to the page through the attach icon. Only the person's own words are said."""
-        text = str(action.get("text") or "").strip()[:300]
-        if not spoken_in_task(text, task):
-            raise BrowserError("só digo as palavras que o usuário pediu: use o texto exato do pedido")
-        if self._speak is None or self._voice_dir is None:
-            raise BrowserError("não há voz instalada para gravar o áudio (Ajustes > Voz melhorada)")
+    async def _attach_voice(self, job_id: str, session: Session, action: dict, task: str, recorded: str = "") -> None:
+        """Gives the page the audio through the attach icon: the one recorded before the browser opened, or, when the request did not quote the words,
+        one made now from the words the model names (only the person's own words are said)."""
         if not hasattr(session, "attach_file"):
             raise BrowserError("este navegador não consegue anexar arquivos")
+        if not recorded:
+            text = str(action.get("text") or "").strip()[:300]
+            if not spoken_in_task(text, task):
+                raise BrowserError("só digo as palavras que o usuário pediu: use o texto exato do pedido")
+            recorded = await self._record(job_id, text)
+        await session.attach_file(int(action["id"]), recorded)
+
+    async def _record(self, job_id: str, text: str) -> str:
+        """The words as an audio file made with the app's voice (the same one used for WhatsApp), kept in the app's own folder. Returns its path."""
+        if self._speak is None or self._voice_dir is None:
+            raise BrowserError("não há voz instalada para gravar o áudio (Ajustes > Voz melhorada)")
         try:
             wav = await asyncio.to_thread(self._speak, text)
         except Exception as exc:
@@ -819,7 +892,7 @@ class BrowserAgent:
                 pass
         path = folder / f"{job_id}-{int(time.time())}.wav"
         path.write_bytes(wav)
-        await session.attach_file(int(action["id"]), str(path))
+        return str(path)
 
     async def _by_hand(self, job_id: str, session: Session) -> str | None:
         """The person signs in themselves: the browser opens in a window (same profile), they enter there (user, password, code, whatever the site asks) and

@@ -77,7 +77,7 @@ _SNAPSHOT_JS = """
     const dots = textual && ((getComputedStyle(found).webkitTextSecurity || getComputedStyle(found).textSecurity || 'none') !== 'none');
     const secretBox = el.matches(SECRET) || found.matches(SECRET) || (textual && (PW_WORDS.test(ownLabel) || dots));
     if (secretBox && textual) found.setAttribute('data-chk-secret', '1');   // from now on every picture paints it over, whatever the page does to it
-    const label = (el.getAttribute('aria-label') || el.innerText || (secretBox ? '' : el.value) || own || (found.type === 'checkbox' || found.type === 'radio' ? (el.innerText || (found.parentElement ? found.parentElement.innerText : '')) : '') || el.placeholder || el.getAttribute('title') || el.getAttribute('name') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
+    const label = (el.getAttribute('aria-label') || el.innerText || (secretBox ? '' : el.value) || own || (found.type === 'checkbox' || found.type === 'radio' ? (el.innerText || (found.parentElement ? found.parentElement.innerText : '')) : '') || el.placeholder || (() => { const d = el.querySelector('svg[aria-label],img[alt],[aria-label]'); return d ? (d.getAttribute('aria-label') || d.getAttribute('alt') || '') : ''; })() || el.getAttribute('title') || el.getAttribute('name') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
     cands.push({ el, rank, order: cands.length, tag: found.tagName.toLowerCase(), type: found.getAttribute('type') || '', label, secret: secretBox, overlay, cls: String((el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className) || '').slice(0, 80) });
   }
   cands.sort((x, y) => x.rank - y.rank || x.order - y.order);
@@ -252,6 +252,8 @@ class PlaywrightSession:
             )  # no stealth flags or user-agent changes: a site that asks for a human check gets a stop, not a workaround
         except Exception as exc:
             await self._pw.stop()
+            if "ProcessSingleton" in str(exc) or "profile is already in use" in str(exc):   # another Chrome holds the profile: the person is told what to close, not to install Chrome
+                raise BrowserError("O Chrome do Chakmati já está aberto numa janela. Feche essa janela (⌘Q) e peça de novo.") from exc
             raise BrowserError(f"não consegui abrir o Chrome (ele precisa estar instalado): {exc}") from exc
         self._closing = self._gone = False
         self._context.on("close", self._on_closed)
@@ -402,10 +404,17 @@ class PlaywrightSession:
     async def attach_file(self, ident: int, path: str) -> None:
         """Presses the numbered element (an attach or image icon) and gives the file chooser it opens the file at `path`."""
         box = self._page.locator(f'[data-ck="{int(ident)}"]').first
-        async with self._page.expect_file_chooser(timeout=6_000) as opened:
-            await box.click(timeout=4_000)
-        chooser = await opened.value
-        await chooser.set_files(path)
+        try:
+            async with self._page.expect_file_chooser(timeout=6_000) as opened:
+                await box.click(timeout=4_000)
+            chooser = await opened.value
+            await chooser.set_files(path)
+        except Exception:
+            # the page keeps a hidden file input and opens it its own way: the file goes straight to it
+            inputs = self._page.locator("input[type=file]")
+            if await inputs.count() == 0:
+                raise
+            await inputs.last.set_input_files(path)
         await self._settle(navigating=True)
 
     _CODE_BOXES = ('input[autocomplete="one-time-code"]', 'input[name*="code" i]', 'input[id*="code" i]', 'input[aria-label*="code" i]', 'input[aria-label*="código" i]',
