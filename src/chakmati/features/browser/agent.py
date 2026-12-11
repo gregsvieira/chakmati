@@ -327,7 +327,8 @@ def clarify_item(kind: str) -> str:
         return f"Qual {kind.rstrip('s')} exatamente? Por exemplo: a primeira do perfil (a mais recente), a foto de perfil (o avatar), ou outra (diga qual)."
     return f"Qual {kind.rstrip('s')} exatamente? Por exemplo: o mais recente, ou outro (diga qual)."
 STEPS_SYSTEM = ("List the browser steps that reach this goal, as a numbered list of at most 6 short lines in the user's language, one action per line. "
-                "Logging in, a code or a human check are done by the user in the conversation or on the page, never by guessing. Reply with the list only.")
+                "Logging in, a code or a human check are done by the user in the conversation or on the page, never by guessing. "
+                "When the goal involves a person, conversation, product or any item on a site, one of the steps is to look it up first with that site's own search box (not by scrolling or guessing addresses). Reply with the list only.")
 VOICE_FACTS = (" This is a desktop browser, never a phone app. The Chakmati itself records the audio from the quoted words, with its own voice (the way it does for WhatsApp), BEFORE the browser opens: "
                "do not use a microphone button or ask the user to record anything, and the first step is to record it. In the conversation the audio is attached with the icon that adds a photo "
                "or video (label \"Add Photo or Video\"), not a paperclip or a plus sign, and then sent with the Send button.")
@@ -690,6 +691,11 @@ class BrowserAgent:
                     attach_nudged = True   # the audio is ready and nothing was attached: back to work once before giving up
                     history.append("(you have not attached the audio yet: open Messages, open the conversation with the person named in the task, press the icon that adds a photo or video and use attach_voice, then Send; do not finish before that)")
                     continue
+                if action["action"] == "done" and voice_sent:
+                    # the audio did go out (the person said yes, Send was pressed): what the model says about it is not trusted, in either direction
+                    await self._frame(job_id, session, "Concluído")
+                    yield f"Enviei o áudio «{spoken or 'gravado'}» na conversa que estava aberta{' (com ' + recipient_of(task, spoken) + ')' if recipient_of(task, spoken) else ''}. Confira na tela."
+                    return
                 if action["action"] == "done" and wants_voice(task) and not voice_attached:
                     # the model says it sent an audio and never attached one: whatever it says, nothing was sent
                     await self._frame(job_id, session, "Concluído")
