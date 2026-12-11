@@ -47,11 +47,14 @@ def start_url(task: str) -> str:
             return check_navigable(found.rstrip(".,;"))
         except BrowserError:
             continue
+    lowered = task.lower()
     if _SITE_VERB.search(task) or _STORE_PHRASE.search(task):  # "acesse meu instagram": a site the person named is opened directly, not searched for
-        lowered = task.lower()
         for name, url in SITES.items():
             if re.search(rf"\b{re.escape(name)}\b", lowered):
                 return url
+    for name, url in SITES.items():   # "envie para o João no Instagram": said as the place where it happens, it is that site, not a search for it
+        if re.search(rf"\b(?:no|na|em|pelo|pela|via|on|in|at|through)\s+(?:o\s+|a\s+|the\s+)?{re.escape(name)}\b", lowered):
+            return url
     return DEFAULT_START
 MAX_REPEATS = 2
 MAX_EXTENSIONS = 3   # how many times the person may say "continue" after the steps run out

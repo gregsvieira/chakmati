@@ -274,3 +274,12 @@ async def test_a_click_that_is_not_the_send_does_not_count_as_sent(tmp_path):
     out = await run(build(tmp_path, s, llm))
     assert s.clicks == [99, 6] and "attached but not sent" in llm.prompts[3]                         # the stray click did not clear the wait: it was sent back before finishing
     assert out == ["enviei o áudio"]
+
+
+def test_a_site_named_as_the_place_where_it_happens_is_opened_not_searched_for():
+    from chakmati.features.browser.agent import DEFAULT_START, start_url
+    ig = "https://www.instagram.com/"
+    assert start_url('Grave um áudio com "fala gordão" e envie para o teamsenna no Instagram.') == ig
+    assert start_url("manda um oi pelo Instagram para o João") == ig and start_url("send it on instagram") == ig
+    assert start_url("pesquise sobre gatos") == DEFAULT_START                                        # no site named: the search as before
+    assert start_url("grave um áudio e fale sobre instagram") == DEFAULT_START                       # a site as a subject is not a place
