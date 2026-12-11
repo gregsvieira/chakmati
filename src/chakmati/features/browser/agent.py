@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from chakmati.shared.guard import NOTE, UNTRUSTED_RULE, fence, neutralize, strip_markers, suspicious
 from chakmati.shared.llm import ChatClient
 from chakmati.features.browser.frames import FrameStore
+from chakmati.features.browser.resume import resume_request
 from chakmati.features.browser.session import BrowserError, Snapshot, check_navigable, check_resolved
 
 log = logging.getLogger(__name__)
@@ -428,7 +429,8 @@ def goal_steps(task: str) -> list[str]:
 
 
 class BrowserAgent:
-    def __init__(self, llm: ChatClient, frames: FrameStore, session_factory: Callable[[], Session], max_steps: int = 12, search=None, ask: Ask | None = None, check_wait: float = 15.0, review: bool = False, reopen=None, speak=None, voice_dir=None):
+    def __init__(self, llm: ChatClient, frames: FrameStore, session_factory: Callable[[], Session], max_steps: int = 12, search=None, ask: Ask | None = None, check_wait: float = 15.0, review: bool = False, reopen=None, speak=None, voice_dir=None, resume=None):
+        self._resume = resume        # ResumeStore: where the last unfinished session stopped, so "continue" goes on from that step; None = not kept
         self._speak = speak          # (text) -> the words as a WAV, in the app's voice; None = no voice
         self._voice_dir = voice_dir  # where the audio is kept for the page to take it (a folder of the app, never a path the model names)
         self._reopen = reopen  # (address) -> opened? a plain Chrome window on the agent's profile, for a job that is over
@@ -578,8 +580,32 @@ class BrowserAgent:
             except Exception:   # a page that is changing, a window being swapped: the next tick takes it
                 pass
 
+    def can_resume(self, text: str) -> bool:
+        """The message is the person asking to go on, and there is a stopped session to go on with."""
+        return self._resume is not None and resume_request(text)[0] and self._resume.load() is not None
+
+    def _remember(self, task: str, step: int, total: int, url: str) -> None:
+        if self._resume is not None:
+            self._resume.save(task, step, total, url)
+
+    def _forget(self) -> None:
+        if self._resume is not None:
+            self._resume.clear()
+
     async def run(self, job_id: str, task: str) -> AsyncIterator[str]:
-        if self.reviews_plan:
+        resumed_at, back_to = 0, ""
+        if self.can_resume(task):
+            saved = self._resume.load() or {}
+            named = resume_request(task)[1]
+            task, back_to = saved["task"], str(saved.get("url") or "")
+            total = len(plan_lines(task))
+            resumed_at = max(1, min(named or int(saved.get("step") or 1), total or 1))
+            if total:
+                task += (f"\n\nRESUMING: the person asked to go on with this task, which was stopped. Plan steps 1 to {resumed_at - 1} are already done and the browser is on "
+                         f"the page where it stopped. Go on from step {resumed_at} (\"{plan_lines(task)[resumed_at - 1]}\") to the end of the plan; do not redo the finished steps.")
+            else:
+                task += "\n\nRESUMING: the person asked to go on with this task, which was stopped. The browser is on the page where it stopped: go on from there, do not start over."
+        elif self.reviews_plan:
             task = await self._reviewed(job_id, task)
         recorded, spoken = "", ""
         if wants_voice(task) and (said := spoken_phrase(task)):
@@ -592,8 +618,9 @@ class BrowserAgent:
             task += (f"\n\nAUDIO RECORDED (by the app, the file is ready, nothing to type or say): when you are in the conversation, press the icon that adds a photo or video "
                      f"(label \"Add Photo or Video\" or similar) with the attach_voice action ({{\"action\":\"attach_voice\",\"id\":N}}), then press Send.")
         plan = plan_lines(task)
+        base_task, cur_step = re.split(r"\n\n(?:RESUMING|AUDIO RECORDED)", task, maxsplit=1)[0], max(resumed_at, 1)   # what is kept: the request with its goal and plan, not the app's own notes
         if plan:
-            self._plan_now[job_id] = f"Passo 1 de {len(plan)}: {plan[0]}"
+            self._plan_now[job_id] = f"Passo {cur_step} de {len(plan)}: {plan[cur_step - 1]}"
         session = self._session_factory()
         self._live[job_id] = session
         ticker = None
@@ -603,8 +630,15 @@ class BrowserAgent:
             start, found = start_url(task), ""
             if start == DEFAULT_START and self._search is not None:
                 start, found = await self._searched(task, start)
+            if back_to:
+                try:
+                    check_navigable(back_to)
+                    start = back_to   # where it stopped
+                except BrowserError:
+                    pass
             await session.goto(start)
-            snap = await self._frame(job_id, session, "Chrome aberto")
+            snap = await self._frame(job_id, session, "Retomando" if resumed_at else "Chrome aberto")
+            self._remember(base_task, cur_step, len(plan), snap.url)
             snap = await self._clear(job_id, session, snap)
             history: list[str] = []
             last, repeats = None, 0
@@ -706,6 +740,7 @@ class BrowserAgent:
                 if action["action"] == "done" and voice_sent:
                     # the audio did go out (the person said yes, Send was pressed): what the model says about it is not trusted, in either direction
                     await self._frame(job_id, session, "Concluído")
+                    self._forget()
                     yield f"Enviei o áudio «{spoken or 'gravado'}» na conversa que estava aberta{' (com ' + recipient_of(task, spoken) + ')' if recipient_of(task, spoken) else ''}. Confira na tela."
                     return
                 if action["action"] == "done" and wants_voice(task) and not voice_attached:
@@ -719,6 +754,7 @@ class BrowserAgent:
                     if answers and (refusal := _FAILED.search(snap.text)):  # a login was tried and the page says it did not work: never report success
                         answer = f"Não consegui entrar: o site respondeu «{snap.text[max(0, refusal.start() - 40):refusal.end() + 40].strip()}». Confira o usuário e a senha e peça de novo."
                     await self._frame(job_id, session, "Concluído")
+                    self._forget()
                     yield strip_markers(answer) + (NOTE if flagged else "")   # what the model says about a page is never trusted with the app's own markers
                     return
                 if action["action"] == "ask":
@@ -773,6 +809,8 @@ class BrowserAgent:
                 step = action.pop("step", None)   # which plan line the model says it is on: shown, never part of the action
                 if plan and isinstance(step, int) and 1 <= step <= len(plan):
                     self._plan_now[job_id] = f"Passo {step} de {len(plan)}: {plan[step - 1]}"
+                    cur_step = step
+                self._remember(base_task, cur_step, len(plan), snap.url)   # where it is, for a "continue" if it stops here
                 if recorded and not voice_attached and attach_icon(snap, action):
                     action = {"action": "attach_voice", "id": action["id"]}   # the model pressed the icon instead of using the attach action: the same thing
                 repeats = repeats + 1 if action == last else 0

@@ -242,6 +242,10 @@ class Engine:
     def _awaiting_automation_choice(self, text: str) -> bool:
         return self._automation is not None and hasattr(self._automation, "awaiting_choice") and self._automation.awaiting_choice(text)
 
+    def _resumable(self, text: str) -> bool:
+        """The message is the person asking to go on with a browser job that was stopped (and there is one)."""
+        return self._browser is not None and getattr(self._browser, "can_resume", lambda _t: False)(text)
+
     async def _confirmation(self, text: str) -> str | None:
         """A short yes/no while something waits for confirmation (a new automation, opening the house): does or drops it."""
         for service in (self._automation_service, self._home_service, self._computer_service):
@@ -343,6 +347,10 @@ class Engine:
             return Reply("job", Route.FILES, job_id=job_id)
         if (patriotic := patriot.match(text, self._pronouns)) is not None:
             return Reply("answer", Route.CHAT, text="".join([piece async for piece in self._patriotic(text, patriotic)]).strip())
+        if self._resumable(text):   # "continue": the browser job that was stopped goes on from its step
+            job_id = self._store.create(Route.BROWSER.value, text)
+            self._notify_job()
+            return Reply("job", Route.BROWSER, job_id=job_id)
         route, today, offline = await self._plan(text)
         if not route.is_slow:
             answer = await self._llm.chat(self._msgs(route, text, today, offline))
@@ -408,6 +416,12 @@ class Engine:
             job_id = self._store.create(Route.FILES.value, file_prompt(text, attachments))
             self._notify_job()
             yield {"type": "job", "job_id": job_id, "route": Route.FILES.value}
+            return
+        if self._resumable(text):
+            yield {"type": "route", "route": Route.BROWSER.value}
+            job_id = self._store.create(Route.BROWSER.value, text)
+            self._notify_job()
+            yield {"type": "job", "job_id": job_id, "route": Route.BROWSER.value}
             return
         route, today, offline = await self._plan(text)
         yield {"type": "route", "route": route.value}

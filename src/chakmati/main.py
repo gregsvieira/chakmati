@@ -11,6 +11,7 @@ from chakmati.features.files.assistant import FileAssistant
 from chakmati.features.research.rankers import EmbeddingScorer
 from chakmati.features.files.store import AttachmentStore
 from chakmati.features.browser.frames import FrameStore
+from chakmati.features.browser.resume import ResumeStore
 from chakmati.features.browser.inputs import InputBroker
 from chakmati.features.browser.session import PlaywrightSession, open_profile_window
 from chakmati.features.agenda.assistant import CalendarAssistant
@@ -125,7 +126,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         inputs = InputBroker()
         browser_agent = BrowserAgent(llm, frames, lambda: PlaywrightSession(s.browser_profile, headless=s.browser_headless), max_steps=s.browser_max_steps,
                                     search=search_backend, ask=inputs.ask, review=True,
-                                    reopen=lambda url: open_profile_window(s.browser_profile, url),
+                                    reopen=lambda url: open_profile_window(s.browser_profile, url), resume=ResumeStore(s.browser_resume_path),
                                     speak=lambda text: voice.synthesize(text, "normal"), voice_dir=Path(s.voices_dir) / "browser-out")
     catalog = ModelCatalog(s.ollama_url, configured=s.explain_model)  # which stronger model is installed (or named in CHAKMATI_EXPLAIN_MODEL), and fits
     worker_ref: list[Worker] = []

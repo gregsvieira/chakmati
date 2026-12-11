@@ -61,6 +61,7 @@ class Settings:
     openwa_home: str = _data("openwa")  # where OpenWA is installed (its browser is used for voice notes)
     browser_backend: str = "off"  # "off" | "chrome" (a visible Chrome driven with Playwright; needs `uv sync --extra browser`)
     browser_profile: str = _data("browser")  # the agent's own Chrome profile (never the person's)
+    browser_resume_path: str = _data("browser-resume.json")  # where the last unfinished browser job stopped, for "continue"
     browser_frames_dir: str = _data("frames")  # the screenshot of every step of a browser job
     browser_max_steps: int = 12
     browser_headless: bool = True  # no Chrome window for the person; the screenshots are the view. False = watch it work
