@@ -199,7 +199,8 @@ async def test_the_profile_window_is_chrome_on_the_agents_own_profile_and_only_h
     monkeypatch.setattr(mod.asyncio, "create_subprocess_exec", fake_exec)
     monkeypatch.setattr(mod.sys, "platform", "darwin")
     assert await mod.open_profile_window(str(tmp_path / "prof"), "https://www.instagram.com/x/") is True
-    assert calls[-1] == ("open", "-na", "Google Chrome", "--args", f"--user-data-dir={tmp_path / 'prof'}", "https://www.instagram.com/x/")
+    assert calls[-1] == ("open", "-na", "Google Chrome", "--args", "--use-mock-keychain", "--password-store=basic",
+                         f"--user-data-dir={tmp_path / 'prof'}", "https://www.instagram.com/x/")   # the agent's cookie key: without it the session is lost
     await mod.open_profile_window(str(tmp_path / "prof"), "javascript:alert(1)")
     assert calls[-1][-1] == "https://www.google.com/"                        # never anything but a web address
     monkeypatch.setattr(mod.sys, "platform", "linux")
