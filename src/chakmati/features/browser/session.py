@@ -77,7 +77,7 @@ _SNAPSHOT_JS = """
     const dots = textual && ((getComputedStyle(found).webkitTextSecurity || getComputedStyle(found).textSecurity || 'none') !== 'none');
     const secretBox = el.matches(SECRET) || found.matches(SECRET) || (textual && (PW_WORDS.test(ownLabel) || dots));
     if (secretBox && textual) found.setAttribute('data-chk-secret', '1');   // from now on every picture paints it over, whatever the page does to it
-    const label = (el.getAttribute('aria-label') || el.innerText || (secretBox ? '' : el.value) || own || (found.type === 'checkbox' || found.type === 'radio' ? (el.innerText || (found.parentElement ? found.parentElement.innerText : '')) : '') || el.placeholder || el.getAttribute('title') || el.getAttribute('name') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
+    const label = (el.getAttribute('aria-label') || el.innerText || (secretBox ? '' : el.value) || own || (found.type === 'checkbox' || found.type === 'radio' ? (el.innerText || (found.parentElement ? found.parentElement.innerText : '')) : '') || el.placeholder || (() => { const d = el.querySelector('svg[aria-label],img[alt],[aria-label]'); return d ? (d.getAttribute('aria-label') || d.getAttribute('alt') || '') : ''; })() || el.getAttribute('title') || el.getAttribute('name') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
     cands.push({ el, rank, order: cands.length, tag: found.tagName.toLowerCase(), type: found.getAttribute('type') || '', label, secret: secretBox, overlay, cls: String((el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className) || '').slice(0, 80) });
   }
   cands.sort((x, y) => x.rank - y.rank || x.order - y.order);
