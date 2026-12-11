@@ -143,6 +143,17 @@ def router(engine: Engine, store: JobStore, worker: Worker | None, frames: Frame
         stopped = worker.cancel(job_id) if worker is not None else False
         return {"ok": stopped}
 
+    @router.delete("/jobs/{job_id}/frames", dependencies=[Depends(ui_only)])
+    async def close_navigation(job_id: str):
+        """The person closed the navigation (and confirmed): the pictures of the session are deleted. Nothing else deletes them; a job that still works keeps them."""
+        job = store.get(job_id) if re.fullmatch(r"[0-9a-f]{32}", job_id) else None
+        if job is None or frames is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        if job.status not in (DONE, FAILED):
+            raise HTTPException(status_code=409, detail="the job is still working")
+        frames.clear(job_id)
+        return {"ok": True}
+
     @router.post("/jobs/{job_id}/browser/open", dependencies=[Depends(ui_only)])
     async def open_browser(job_id: str):
         """The person pressed "Abrir no Chrome": the browser of this job opens in a window. Closing it does not stop the job. Only the app's own window may ask."""

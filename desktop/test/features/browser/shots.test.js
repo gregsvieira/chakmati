@@ -111,3 +111,13 @@ test('the plan line the job is on travels with each screenshot', () => {
   assert.equal(turn.shots[1].plan, 'Passo 2 de 3: Abrir as mensagens');
   assert.equal(turn.shot.plan, '');   // a step without a plan line shows none
 });
+
+test('closing the navigation leaves the turn without pictures', () => {
+  const { clearShots } = require('../../../src/features/browser/shots');
+  const turn = {};
+  addShot(turn, { step: 1, note: 'a', image: 'data:1', job_id: 'j' });
+  clearShots(turn);
+  assert.deepEqual(turn.shots, []);
+  assert.equal(turn.shot, null);
+  assert.equal(screenView([turn]), null);   // nothing to show: the screen goes back to its empty state
+});

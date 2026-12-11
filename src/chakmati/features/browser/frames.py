@@ -48,15 +48,8 @@ class FrameStore:
         return True
 
     def clear(self, job_id: str) -> None:
-        """All the pictures of a finished job are deleted: they show what was on the person's screen, and nothing needs them afterwards."""
+        """All the pictures of a job are deleted: they show what was on the person's screen. Only when the person closes the navigation."""
         shutil.rmtree(self._dir(job_id), ignore_errors=True)
-
-    def purge(self) -> None:
-        """At start-up no job is running: every picture left from before (a closed app, a crash) goes."""
-        if self._root.is_dir():
-            for folder in self._root.iterdir():
-                if folder.is_dir() and _JOB_ID.match(folder.name):
-                    shutil.rmtree(folder, ignore_errors=True)
 
     def list(self, job_id: str) -> list[dict]:
         meta = self._dir(job_id) / "meta.jsonl"

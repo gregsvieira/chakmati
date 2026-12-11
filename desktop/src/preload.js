@@ -95,6 +95,7 @@ contextBridge.exposeInMainWorld('assistant', {
     detach: (id) => ipcRenderer.invoke('panel:detach', id),
     answerInput: (jobId, requestId, value) => ipcRenderer.invoke('panel:input', jobId, requestId, value),
     openBrowser: (jobId) => ipcRenderer.invoke('panel:open-browser', jobId),
+    closeNavigation: (jobId) => ipcRenderer.invoke('panel:close-navigation', jobId),
     cancel: (id) => send('panel:cancel', id),
     automation: (id, op) => ipcRenderer.invoke('panel:automation', id, op),
     preview: (id) => ipcRenderer.invoke('panel:preview', id),

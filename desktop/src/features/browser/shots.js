@@ -24,6 +24,13 @@
     return turn;
   }
 
+  // The navigation was closed: the turn keeps its words but no pictures.
+  function clearShots(turn) {
+    turn.shots = [];
+    turn.shot = null;
+    return turn;
+  }
+
   // What the right-hand screen shows: the latest turn that used the browser (or the step the person clicked in the strip).
   function screenView(turns, picked = null) {
     for (let i = turns.length - 1; i >= 0; i -= 1) {
@@ -35,6 +42,6 @@
     return null;
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { WIDE_MIN, KEEP_IMAGES, MAX_STEPS, layoutFor, stageFor, addShot, screenView };
-  else root.Shots = { layoutFor, stageFor, addShot, screenView };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { WIDE_MIN, KEEP_IMAGES, MAX_STEPS, layoutFor, stageFor, addShot, clearShots, screenView };
+  else root.Shots = { layoutFor, stageFor, addShot, clearShots, screenView };
 })(typeof window !== 'undefined' ? window : globalThis);

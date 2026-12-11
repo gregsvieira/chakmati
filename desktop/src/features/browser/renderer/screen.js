@@ -54,6 +54,27 @@
     openBtn.disabled = false;
     if (!res || !res.ok) $('screen-note').textContent = (res && res.error) || 'Não consegui abrir o navegador agora.';
   });
+  // "Fechar navegação": the only thing that deletes the pictures of a session. A finished one only, and the person is asked first.
+  const closeBtn = $('screen-close');
+  const closeModal = $('close-nav-modal');
+  const closeError = $('close-nav-error');
+  const hideClose = () => { closeModal.hidden = true; closeError.hidden = true; closeBtn.focus(); };
+  closeBtn.addEventListener('click', () => { if (!closeBtn.dataset.job) return; closeError.hidden = true; closeModal.hidden = false; $('close-nav-cancel').focus(); });
+  $('close-nav-cancel').addEventListener('click', hideClose);
+  closeModal.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); hideClose(); } });
+  $('close-nav-confirm').addEventListener('click', async () => {
+    const jobId = closeBtn.dataset.job;
+    if (!jobId) return hideClose();
+    const confirm = $('close-nav-confirm');
+    confirm.disabled = true;
+    const res = await api.closeNavigation(jobId);
+    confirm.disabled = false;
+    if (!res || !res.ok) { closeError.textContent = (res && res.error) || 'Não consegui fechar a navegação agora.'; closeError.hidden = false; return; }
+    thread.forEach((turn) => { if (turn.shots && turn.shots.some((s) => s.jobId === jobId)) Shots.clearShots(turn); });
+    P.stageWanted = false;
+    closeModal.hidden = true;
+    P.renderThread(false);
+  });
   // the screen in the middle of the window with the conversation under it: click the picture (or Enter), Esc to go back
   const viewport = $('screen-viewport');
   P.stageWanted = false;
@@ -74,6 +95,8 @@
     $('fold-right-live').hidden = !(view && view.live);
     openBtn.hidden = !(view && view.jobId);   // also after the job: it then opens Chrome on the same profile at the last page
     openBtn.dataset.job = (view && view.jobId) || '';
+    closeBtn.hidden = !(view && view.jobId && !view.live);   // a session that still works is stopped with Parar, not closed
+    closeBtn.dataset.job = closeBtn.hidden ? '' : view.jobId;
     if (!view) { shownSrc = ''; return; }
     const cur = view.current;
     $('screen-url').textContent = cur.url;

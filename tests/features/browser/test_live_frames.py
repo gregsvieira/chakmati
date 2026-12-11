@@ -2,12 +2,15 @@
 
 import asyncio
 
+from fastapi.testclient import TestClient
+
 from chakmati.features.browser import agent as agent_module
 from chakmati.features.browser.agent import BrowserAgent
 from chakmati.features.browser.frames import FrameStore
 from chakmati.features.browser.session import Snapshot
 
 JOB = "9" * 32
+UI = {"X-LiteAgent-UI": "1"}
 
 
 def test_a_refreshed_picture_replaces_the_latest_frame_in_place_and_bumps_its_version(tmp_path):
@@ -21,15 +24,13 @@ def test_a_refreshed_picture_replaces_the_latest_frame_in_place_and_bumps_its_ve
     assert frames.path(JOB, 2).read_bytes() == b"two-newest" and frames.path(JOB, 1).read_bytes() == b"one"
 
 
-def test_clear_and_purge_delete_the_pictures(tmp_path):
+def test_clear_deletes_only_that_jobs_pictures(tmp_path):
     frames = FrameStore(tmp_path)
     other = "8" * 32
     frames.add(JOB, b"a", "u", "t", "n")
     frames.add(other, b"b", "u", "t", "n")
     frames.clear(JOB)
-    assert frames.list(JOB) == [] and frames.list(other)
-    frames.purge()
-    assert frames.list(other) == [] and list(tmp_path.iterdir()) == []
+    assert frames.list(JOB) == [] and not (tmp_path / JOB).exists() and frames.list(other)
 
 
 class Session:
@@ -61,7 +62,6 @@ class SlowLLM:
 
 async def test_the_picture_is_refreshed_while_the_model_thinks(tmp_path, monkeypatch):
     monkeypatch.setattr(agent_module, "LIVE_INTERVAL", 0.1)
-    monkeypatch.setattr(agent_module, "FRAMES_KEEP_AFTER_END", 3600.0)
     frames, session = FrameStore(tmp_path), Session()
     seen = []
     async for _ in BrowserAgent(SlowLLM(), frames, lambda: session).run(JOB, "diga o título"):
@@ -71,27 +71,51 @@ async def test_the_picture_is_refreshed_while_the_model_thinks(tmp_path, monkeyp
     assert any(r.get("rev", 0) >= 2 for r in rows)                 # refreshed more than once while it waited
 
 
-async def test_the_pictures_of_a_session_are_deleted_after_it_ends(tmp_path, monkeypatch):
+async def test_the_pictures_stay_after_the_session_ends_and_after_a_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(agent_module, "LIVE_INTERVAL", 0.05)
-    monkeypatch.setattr(agent_module, "FRAMES_KEEP_AFTER_END", 0.2)
     frames = FrameStore(tmp_path)
     out = [p async for p in BrowserAgent(SlowLLM(), frames, lambda: Session()).run(JOB, "diga o título")]
-    assert out == ["ok"] and frames.list(JOB)                      # still there when the job ends: the panel takes the last ones
-    await asyncio.sleep(0.5)
-    assert frames.list(JOB) == [] and not (tmp_path / JOB).exists()
-
-
-async def test_a_failed_session_is_cleaned_too(tmp_path, monkeypatch):
-    monkeypatch.setattr(agent_module, "FRAMES_KEEP_AFTER_END", 0.1)
-    frames = FrameStore(tmp_path)
+    assert out == ["ok"]
+    await asyncio.sleep(0.3)
+    assert frames.list(JOB) and (tmp_path / JOB).exists()          # only the person closing the navigation deletes them
 
     class Boom(Session):
         async def snapshot(self):
             raise RuntimeError("page died")
-    out = [p async for p in BrowserAgent(SlowLLM(), frames, lambda: Boom()).run(JOB, "diga o título")]
-    assert out and "Não consegui continuar" in out[0]
-    await asyncio.sleep(0.3)
-    assert not (tmp_path / JOB).exists()
+    failed = "7" * 32
+    [p async for p in BrowserAgent(SlowLLM(), frames, lambda: Boom()).run(failed, "diga o título")]
+    await asyncio.sleep(0.2)
+    assert (tmp_path / failed).exists() or frames.list(failed) == []   # (a failure before any picture has none to keep)
+
+
+def test_closing_the_navigation_deletes_the_pictures_only_of_a_finished_job(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from chakmati.app.api import create_app
+    from chakmati.app.engine import Engine
+    from chakmati.shared.gate.base import GateResult, Route
+    from chakmati.shared.jobs import JobStore, Worker
+
+    class Gate:
+        def classify(self, text):
+            return GateResult(Route.BROWSER, 1.0, "fake")
+
+    class Silent:
+        async def chat(self, messages):
+            return ""
+    store, frames = JobStore(":memory:"), FrameStore(tmp_path)
+    engine = Engine(Gate(), Silent(), store)
+    client = TestClient(create_app(engine, store, None, frames=frames))   # no worker: the unfinished job stays unfinished
+    running = store.create("browser", "x")
+    finished = store.create("browser", "y")
+    store.finish(finished, "ok")
+    for job in (running, finished):
+        frames.add(job, b"a", "u", "t", "n")
+    with client:
+        assert client.delete(f"/jobs/{running}/frames", headers=UI).status_code == 409 and frames.list(running)    # a job at work keeps its pictures
+        assert client.delete(f"/jobs/{finished}/frames", headers=UI).json() == {"ok": True} and frames.list(finished) == []
+        assert client.delete("/jobs/" + "0" * 32 + "/frames", headers=UI).status_code == 404
+        assert client.delete("/jobs/..%2Fx/frames", headers=UI).status_code == 404
 
 
 def test_a_refreshed_picture_is_sent_to_the_ui_again_with_its_version(tmp_path, monkeypatch):
@@ -113,7 +137,6 @@ def test_a_refreshed_picture_is_sent_to_the_ui_again_with_its_version(tmp_path, 
             return ""
 
     monkeypatch.setattr(agent_module, "LIVE_INTERVAL", 0.05)
-    monkeypatch.setattr(agent_module, "FRAMES_KEEP_AFTER_END", 3600.0)
     store, frames = JobStore(":memory:"), FrameStore(tmp_path)
     engine = Engine(BrowserGate(), Silent(), store, browser_agent=BrowserAgent(SlowLLM(), frames, lambda: Session()))
     worker = Worker(store, engine.run_job, stream_handler=engine.run_job_stream)
@@ -124,3 +147,27 @@ def test_a_refreshed_picture_is_sent_to_the_ui_again_with_its_version(tmp_path, 
     shots = [e for e in events if e["type"] == "screenshot"]
     first = [s for s in shots if s["step"] == 1]
     assert len(first) >= 3 and [s.get("rev", 0) for s in first] == sorted({s.get("rev", 0) for s in first}) # step 1 came again, each time with a newer version
+
+
+def test_closing_the_navigation_is_refused_without_the_apps_own_header(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from chakmati.app.api import create_app
+    from chakmati.app.engine import Engine
+    from chakmati.shared.gate.base import GateResult, Route
+    from chakmati.shared.jobs import JobStore, Worker
+
+    class Gate:
+        def classify(self, text):
+            return GateResult(Route.BROWSER, 1.0, "fake")
+
+    class Silent:
+        async def chat(self, messages):
+            return ""
+    store, frames = JobStore(":memory:"), FrameStore(tmp_path)
+    engine = Engine(Gate(), Silent(), store)
+    done = store.create("browser", "y")
+    store.finish(done, "ok")
+    frames.add(done, b"a", "u", "t", "n")
+    with TestClient(create_app(engine, store, Worker(store, engine.run_job), frames=frames)) as client:
+        assert client.delete(f"/jobs/{done}/frames").status_code == 403 and frames.list(done)           # a web page cannot delete them

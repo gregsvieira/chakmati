@@ -57,7 +57,6 @@ def start_url(task: str) -> str:
             return url
     return DEFAULT_START
 LIVE_INTERVAL = 1.0           # seconds between fresh pictures of the page while the job works: the screen looks alive
-FRAMES_KEEP_AFTER_END = 45.0  # the pictures of a finished job are deleted this long after it ends (the panel has time to take the last ones)
 MAX_REPEATS = 2
 MAX_EXTENSIONS = 3   # how many times the person may say "continue" after the steps run out
 # A site asking whether this is a robot. It is never solved here (no CAPTCHA solving, no tricks): the person is told instead.
@@ -838,10 +837,7 @@ class BrowserAgent:
             self._plan_now.pop(job_id, None)
             if ticker is not None:
                 ticker.cancel()
-            try:   # the pictures of this session are deleted a little after it ends, whatever way it ended
-                asyncio.get_running_loop().call_later(FRAMES_KEEP_AFTER_END, self._frames.clear, job_id)
-            except RuntimeError:
-                self._frames.clear(job_id)
+
             await session.close()
 
     async def show(self, job_id: str) -> bool:

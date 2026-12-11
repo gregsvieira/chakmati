@@ -122,7 +122,6 @@ def build_app(settings: Settings | None = None) -> FastAPI:
     frames = browser_agent = inputs = None
     if s.browser_backend == "chrome":
         frames = FrameStore(s.browser_frames_dir)
-        frames.purge()   # the pictures of sessions from before this start are not kept
         inputs = InputBroker()
         browser_agent = BrowserAgent(llm, frames, lambda: PlaywrightSession(s.browser_profile, headless=s.browser_headless), max_steps=s.browser_max_steps,
                                     search=search_backend, ask=inputs.ask, review=True,
