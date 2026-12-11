@@ -188,3 +188,68 @@ async def test_the_attach_icon_opens_a_file_chooser_and_the_audio_is_given_to_it
     await s.attach_file(5, str(audio))
     assert await s._page.inner_text("#out") == "fala.wav:8"
     await s.close()
+
+
+def test_the_last_quote_next_to_the_audio_wins_so_the_persons_correction_counts():
+    from chakmati.features.browser.agent import spoken_phrase
+    task = 'Grave um áudio com "fala gordão. tudo bem?". Abra o instagram.\nCHANGE REQUESTED BY THE USER TO THE PLAN: grave o áudio "fala gordão, tudo bem?"'
+    assert spoken_phrase(task) == "fala gordão, tudo bem?"
+
+
+async def test_the_plan_is_drafted_knowing_how_the_audio_is_really_made_and_sent(tmp_path):
+    seen = []
+
+    class Planner(LLM):
+        async def chat(self, messages):
+            seen.append(messages[0]["content"])
+            return await super().chat(messages)
+    s = Session()
+    llm = Planner("Enviar áudio ao Willian", "1. Gravar o áudio", DONE)
+    agent = build(tmp_path, s, llm)
+    agent.reviews_plan = True
+    answers = iter(["sim", "sim"])
+    async def ask(job_id, key, prompt, secret, confirm=False):
+        return next(answers)
+    agent._ask = ask
+    await run(agent)
+    plan_prompt = next(x for x in seen if "numbered list" in x)
+    assert "never a phone app" in plan_prompt and "Add Photo or Video" in plan_prompt and "BEFORE the browser opens" in plan_prompt
+    assert not any("never a phone app" in x for x in seen if "numbered list" not in x)       # only the plan of a voice message carries it
+
+
+async def test_a_plain_click_on_the_add_photo_icon_attaches_the_recorded_audio(tmp_path):
+    s, llm = Session(), LLM('{"action":"click","id":5}', SEND, DONE)                                # the model clicks the icon like a person would
+    out = await run(build(tmp_path, s, llm))
+    assert out == ["enviei o áudio"] and len(s.attached) == 1 and s.clicks == [6]                    # attached through the chooser; only Send was a click
+
+
+async def test_clicking_other_things_is_never_turned_into_an_attach(tmp_path):
+    s, llm = Session(), LLM(SEND, ATTACH, SEND, DONE)
+    out = await run(build(tmp_path, s, llm))
+    assert s.clicks[0] == 6 and out == ["enviei o áudio"]
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Google Chrome installed")
+async def test_when_the_icon_opens_no_chooser_the_file_goes_to_the_pages_hidden_input(tmp_path):
+    page = ("<html><head><meta charset='utf-8'></head><body><input id=f type=file style='display:none'>"
+            "<button>anexar</button><p id=out></p>"       # the button does nothing: no chooser opens
+            "<script>document.getElementById('f').addEventListener('change', e => { document.getElementById('out').textContent = e.target.files[0].name; });</script></body></html>")
+    audio = tmp_path / "fala.wav"
+    audio.write_bytes(b"RIFF1234")
+    s = PlaywrightSession(str(tmp_path / "profile"), headless=True)
+    await s.start()
+    await s._page.set_content(page)
+    await s._page.evaluate("document.querySelector('button').setAttribute('data-ck', '5')")
+    await s.attach_file(5, str(audio))
+    assert await s._page.inner_text("#out") == "fala.wav"
+    await s.close()
+
+
+async def test_the_words_are_never_typed_as_a_text_message_when_an_audio_was_asked_for(tmp_path):
+    typed = []
+    s = Session()
+    async def type_(ident, text, submit, secret=False): typed.append(text)
+    s.type = type_
+    llm = LLM('{"action":"type","id":5,"text":"e ai paizão! Sou o chakmati"}', ATTACH, SEND, DONE)
+    out = await run(build(tmp_path, s, llm))
+    assert typed == [] and "attach_voice" in llm.prompts[1] and out == ["enviei o áudio"]
