@@ -8,6 +8,7 @@ const cloudIpc = require('../features/cloud').ipc;
 const voiceIpc = require('../features/voice').ipc;
 const approvalsIpc = require('../features/approvals').ipc;
 const filesIpc = require('../features/files').ipc;
+const tuneupIpc = require('../features/tuneup').ipc;
 
 function registerIpc() {
   widgetIpc.register();
@@ -18,6 +19,7 @@ function registerIpc() {
   voiceIpc.register();
   approvalsIpc.register();
   filesIpc.register();
+  tuneupIpc.register();
 }
 
 module.exports = { registerIpc };

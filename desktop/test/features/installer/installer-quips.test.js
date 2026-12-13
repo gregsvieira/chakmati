@@ -19,12 +19,12 @@ test('a very strong computer is teased as if it were a relic', () => {
 });
 
 test('the sentences the owner asked for are among them', () => {
-  assert.ok(PRAISE.includes('Nossa, é uma honra ser convidado para essa máquina da NASA!'));
-  assert.ok(PRAISE.includes('Então esse é o computador de lançamento da SpaceX?'));
+  assert.ok(PRAISE.includes('Nossa, é uma honra ser convidado para essa máquina da NASA! (ironia)'));
+  assert.ok(PRAISE.includes('Então esse é o computador de lançamento da SpaceX? (ironia)'));
   assert.deepEqual([...TEASE], [
-    'É a primeira vez que tentam me rodar no laptop da Xuxa.',
-    'Esse é o computador do Show do Milhão?',
-    'Uau. Esse PC só não é mais potente que a minha torradeira Jorges Formgrill.',
+    'É a primeira vez que tentam me rodar no laptop da Xuxa. (ironia)',
+    'Esse é o computador do Show do Milhão? (ironia)',
+    'Uau. Esse PC só não é mais potente que a minha torradeira Jorges Formgrill. (ironia)',
   ]);
 });
 
@@ -44,4 +44,8 @@ test('the same computer always gets the same line; different ones may differ', (
 
 test('there are few lines, on purpose', () => {
   assert.ok(PRAISE.length <= 5 && TEASE.length <= 5);
+});
+
+test('every joke says in parentheses at the end that it is irony', () => {
+  for (const line of [...PRAISE, ...TEASE]) assert.ok(line.endsWith(' (ironia)'), line);
 });

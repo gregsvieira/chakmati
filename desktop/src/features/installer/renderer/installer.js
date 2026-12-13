@@ -36,6 +36,11 @@ function showWhatsAppNotice(onAck, onCancel) {
   $('notice-ok').focus();
 }
 
+$('tuneup-open').addEventListener('click', () => {
+  show('tuneup');
+  window.TuneUp.mount($('tuneup-box'), { onClose: () => show('check') });
+});
+
 async function start() {
   scan = await api.scan();
   const rows = [['Sistema', scan.hwText.system], ['Memória RAM', scan.hwText.ram], ['Espaço livre', scan.hwText.disk], ['Núcleos', scan.hwText.cores]];
@@ -52,6 +57,7 @@ async function start() {
   const usable = scan.verdict.level !== 'unsupported';
   $('ollama-help').hidden = !usable || scan.ollamaUp;
   $('to-options').hidden = !usable;
+  $('tuneup-offer').hidden = !usable;   // a computer that cannot run the app is not offered a clean-up here
   if (!defaultsApplied) { defaultsApplied = true; for (const id of DEFAULT_ON) if (scan.options.some((o) => o.id === id)) chosen.add(id); }
   buildScreens();
   show('check');
