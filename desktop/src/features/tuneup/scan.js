@@ -48,4 +48,4 @@ async function scan(over = {}) {
 // What the page gets: everything but the targets.
 const publicItem = ({ target, ...rest }) => rest; // eslint-disable-line no-unused-vars
 
-module.exports = { scan, publicItem, tips, run };
+module.exports = { scan, publicItem, tips, run, defaults };

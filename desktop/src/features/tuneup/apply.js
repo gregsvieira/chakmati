@@ -4,7 +4,7 @@
 const nodePath = require('node:path');
 const nodeCrypto = require('node:crypto');
 const fsp = require('node:fs/promises');
-const { scan } = require('./scan');
+const { scan, defaults } = require('./scan');
 const { purgeDir, skipNames } = require('./fsutil');
 const { allowed } = require('./guards');
 
@@ -55,7 +55,8 @@ async function disable(it, deps, fs) {
   return { status: 'done', note: 'Desativado a partir da próxima inicialização. Dá para desfazer.' };
 }
 
-async function undo(entryId, deps) {
+async function undo(entryId, over) {
+  const deps = { ...defaults(), ...over };
   const fs = deps.fs || fsp;
   const list = await readJournal(deps.journalFile, fs);
   const e = list.find((x) => x.id === entryId && !x.undone);
@@ -87,7 +88,8 @@ async function quit(it, deps) {
 }
 
 // -> { results: [{ id, label, status, freedBytes, movedBytes, note }], freedBytes, movedBytes }
-async function apply(ids, deps = {}) {
+async function apply(ids, over = {}) {
+  const deps = { ...defaults(), ...over };   // the same defaults the scan uses: platform, home, exec, clock
   const fs = deps.fs || fsp;
   const wanted = [...new Set((Array.isArray(ids) ? ids : []).filter((x) => typeof x === 'string'))].slice(0, MAX_IDS);
   const items = new Map((await (deps.scan || scan)(deps)).map((i) => [i.id, i]));
