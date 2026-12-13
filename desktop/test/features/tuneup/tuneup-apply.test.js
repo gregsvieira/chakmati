@@ -197,3 +197,20 @@ test('screen model: groups in order, default selection, exact confirmation lines
   assert.equal(M.reportText({ freedBytes: 3 * 1048576, movedBytes: 0, results: [{ status: 'done' }, { status: 'skipped' }] }), '3 MB liberados agora · 1 de 2 itens feitos');
   assert.equal(M.selectable({ kind: 'tip' }), false);
 });
+
+test('apply and undo work with only what the IPC gives them (journal, trash): platform, home and the rest come from the defaults', async () => {
+  const home = makeHome();
+  const dmg = write(home, 'Downloads/Old.dmg', 3000, 60);
+  const trashed = [];
+  const real = require('../../../src/features/tuneup/scan');
+  const seen = [];
+  const item = { id: 'trash:x', kind: 'trash', label: 'Old.dmg', bytes: 3000, target: { path: dmg } };
+  // what ipc.js passes: no platform, no home, no now
+  const report = await apply(['trash:x'], { journalFile: path.join(home, 'j.json'), trashItem: async (p) => trashed.push(p), scan: async (d) => { seen.push(d); return [item]; } });
+  assert.equal(typeof seen[0].home, 'string');
+  assert.equal(typeof seen[0].platform, 'string');
+  assert.ok(real.defaults().exec);
+  assert.notEqual(report.results[0].status, 'error', report.results[0].note);
+  assert.equal(report.results[0].note.includes('path'), false);
+  assert.equal((await undo('nothing', { journalFile: path.join(home, 'j.json') })).ok, false);   // does not throw
+});
