@@ -54,6 +54,10 @@ function register() {
     try { return await ctx.engine.openBrowser(jobId); } catch { return { ok: false, error: 'Não consegui abrir o navegador agora.' }; }
   });
 
+  ipcMain.handle('panel:close-navigation', async (_e, jobId) => {
+    try { return await ctx.engine.closeNavigation(jobId); } catch { return { ok: false, error: 'Não consegui fechar a navegação agora (o Chakmati ainda pode estar trabalhando).' }; }
+  });
+
   ipcMain.handle('panel:input', async (_e, jobId, requestId, value) => {
     try { return await ctx.engine.sendInput(jobId, requestId, value); } catch { return { ok: false, error: 'Não consegui enviar a resposta. Tente de novo.' }; }
   });

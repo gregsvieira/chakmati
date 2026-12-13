@@ -102,3 +102,22 @@ test('the screen goes to the middle only in the wide window and only with someth
   assert.equal(stageFor('wide', true, false), '');       // nothing to show: back to the normal layout
   assert.equal(stageFor('compact', true, true), '');     // the small card has no screen column
 });
+
+test('the plan line the job is on travels with each screenshot', () => {
+  const turn = {};
+  addShot(turn, { step: 1, note: 'Chrome aberto', plan: 'Passo 1 de 3: Abrir o Instagram', image: 'data:1' });
+  addShot(turn, { step: 2, note: 'Clicando', plan: 'Passo 2 de 3: Abrir as mensagens', image: 'data:2' });
+  addShot(turn, { step: 3, note: 'Esperando', image: 'data:3' });
+  assert.equal(turn.shots[1].plan, 'Passo 2 de 3: Abrir as mensagens');
+  assert.equal(turn.shot.plan, '');   // a step without a plan line shows none
+});
+
+test('closing the navigation leaves the turn without pictures', () => {
+  const { clearShots } = require('../../../src/features/browser/shots');
+  const turn = {};
+  addShot(turn, { step: 1, note: 'a', image: 'data:1', job_id: 'j' });
+  clearShots(turn);
+  assert.deepEqual(turn.shots, []);
+  assert.equal(turn.shot, null);
+  assert.equal(screenView([turn]), null);   // nothing to show: the screen goes back to its empty state
+});

@@ -231,6 +231,13 @@ class EngineClient {
     return { ok: true };
   }
 
+  // "Fechar navegação": the pictures of a finished session are deleted from the disk (the person confirmed in the app first).
+  async closeNavigation(jobId) {
+    if (!ACTION_ID.test(String(jobId))) throw new Error('invalid request');
+    await this._request(`/jobs/${jobId}/frames`, { method: 'DELETE', headers: { ...UI } });
+    return { ok: true };
+  }
+
   async sendInput(jobId, requestId, value) {
     if (!ACTION_ID.test(String(jobId)) || !ACTION_ID.test(String(requestId))) throw new Error('invalid request');
     const text = String(value ?? '');

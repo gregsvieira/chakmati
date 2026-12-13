@@ -101,6 +101,7 @@
             <h2>Tela do Chakmati <span id="screen-live" class="live" hidden>ao vivo</span></h2>
             <button id="screen-open" class="icon-btn" type="button" hidden aria-label="Abrir no Chrome" title="Abrir no Chrome (se você fechar a janela, o Chakmati continua)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
+          <button id="screen-close" class="small ghost" type="button" hidden>Fechar navegação</button>
           <p id="screen-empty" class="empty">Quando o Chakmati usar o navegador, a tela dele aparece aqui.</p>
           <div id="screen-view" class="browser" hidden>
             <div class="browser-bar"><span class="dots" aria-hidden="true"></span><span id="screen-url" class="addr"></span></div>
@@ -305,6 +306,17 @@
           <button type="button" id="cloud-save" class="primary">Salvar</button>
           <button type="button" id="cloud-cancel" class="ghost">Cancelar</button>
         </div>
+      </div>
+    </div>
+    <div id="close-nav-modal" class="modal" role="alertdialog" aria-modal="true" aria-labelledby="close-nav-title" aria-describedby="close-nav-text" hidden>
+      <div class="modal-card">
+        <h2 id="close-nav-title">Fechar a navegação?</h2>
+        <p id="close-nav-text">Os prints desta sessão serão apagados do seu computador e não dá para recuperá-los. O que o Chakmati respondeu no chat continua aqui.</p>
+        <div class="modal-actions">
+          <button type="button" id="close-nav-confirm" class="primary danger">Fechar e apagar os prints</button>
+          <button type="button" id="close-nav-cancel" class="ghost">Cancelar</button>
+        </div>
+        <p id="close-nav-error" class="note" role="alert" hidden></p>
       </div>
     </div>
     <div id="home-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="home-modal-title" hidden>

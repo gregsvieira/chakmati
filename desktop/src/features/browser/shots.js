@@ -14,13 +14,20 @@
   // Adds a "screenshot" event to the turn's history. The picture of an older step is dropped once there are more than KEEP_IMAGES.
   function addShot(turn, event) {
     const shots = turn.shots || (turn.shots = []);
-    const step = { step: event.step, note: event.note || '', url: event.url || '', title: event.title || '', image: event.image || '', jobId: event.job_id || '' };
+    const step = { step: event.step, note: event.note || '', url: event.url || '', title: event.title || '', image: event.image || '', jobId: event.job_id || '', plan: event.plan || '' };
     const at = shots.findIndex((s) => s.step === step.step);
     if (at >= 0) shots[at] = step; else shots.push(step);
     shots.sort((a, b) => a.step - b.step);
     while (shots.length > MAX_STEPS) shots.shift();
     for (let i = 0; i < shots.length - KEEP_IMAGES; i += 1) shots[i].image = '';
     turn.shot = shots[shots.length - 1];
+    return turn;
+  }
+
+  // The navigation was closed: the turn keeps its words but no pictures.
+  function clearShots(turn) {
+    turn.shots = [];
+    turn.shot = null;
     return turn;
   }
 
@@ -35,6 +42,6 @@
     return null;
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { WIDE_MIN, KEEP_IMAGES, MAX_STEPS, layoutFor, stageFor, addShot, screenView };
-  else root.Shots = { layoutFor, stageFor, addShot, screenView };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { WIDE_MIN, KEEP_IMAGES, MAX_STEPS, layoutFor, stageFor, addShot, clearShots, screenView };
+  else root.Shots = { layoutFor, stageFor, addShot, clearShots, screenView };
 })(typeof window !== 'undefined' ? window : globalThis);

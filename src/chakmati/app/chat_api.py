@@ -51,7 +51,7 @@ def router(engine: Engine, store: JobStore, worker: Worker | None, frames: Frame
         The text comes from the job row (`partial`, then `result`), so a client that connects
         late, or reconnects, still receives everything from the beginning."""
         sent = 0
-        frames_sent = 0
+        revs: dict[int, int] = {}   # the version of each picture the client has: a step whose picture was refreshed is sent again
         asked = None  # the question of the browser agent that the client has been told about
         last_status = None
         waited = 0.0
@@ -64,9 +64,10 @@ def router(engine: Engine, store: JobStore, worker: Worker | None, frames: Frame
                 last_status = job.status
                 yield {"type": "status", "status": job.status}
             if frames is not None:  # the browser's screenshots, one event per step, as they are taken
-                for frame in frames.list(job_id)[frames_sent:]:
-                    yield {"type": "screenshot", "job_id": job_id, **frame}
-                    frames_sent += 1
+                for frame in frames.list(job_id):
+                    if revs.get(frame["step"]) != frame.get("rev", 0):
+                        revs[frame["step"]] = frame.get("rev", 0)
+                        yield {"type": "screenshot", "job_id": job_id, **frame}
             if inputs is not None:  # the agent is waiting for something only the person can say (a user name, a password)
                 waiting = inputs.pending(job_id)
                 if waiting is not None and waiting.id != asked:
@@ -141,6 +142,17 @@ def router(engine: Engine, store: JobStore, worker: Worker | None, frames: Frame
             raise HTTPException(status_code=404, detail="job not found")
         stopped = worker.cancel(job_id) if worker is not None else False
         return {"ok": stopped}
+
+    @router.delete("/jobs/{job_id}/frames", dependencies=[Depends(ui_only)])
+    async def close_navigation(job_id: str):
+        """The person closed the navigation (and confirmed): the pictures of the session are deleted. Nothing else deletes them; a job that still works keeps them."""
+        job = store.get(job_id) if re.fullmatch(r"[0-9a-f]{32}", job_id) else None
+        if job is None or frames is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        if job.status not in (DONE, FAILED):
+            raise HTTPException(status_code=409, detail="the job is still working")
+        frames.clear(job_id)
+        return {"ok": True}
 
     @router.post("/jobs/{job_id}/browser/open", dependencies=[Depends(ui_only)])
     async def open_browser(job_id: str):

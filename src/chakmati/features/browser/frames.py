@@ -20,15 +20,36 @@ class FrameStore:
             raise ValueError("invalid job id")
         return self._root / job_id
 
-    def add(self, job_id: str, jpeg: bytes, url: str, title: str, note: str) -> int:
+    def add(self, job_id: str, jpeg: bytes, url: str, title: str, note: str, plan: str = "") -> int:
         folder = self._dir(job_id)
         folder.mkdir(parents=True, exist_ok=True)
         step = len(self.list(job_id)) + 1
         (folder / f"{step}.jpg").write_bytes(jpeg)
         with (folder / "meta.jsonl").open("a", encoding="utf-8") as f:
-            f.write(json.dumps({"step": step, "url": url, "title": title, "note": note}, ensure_ascii=False) + "\n")
+            row = {"step": step, "url": url, "title": title, "note": note}
+            if plan:
+                row["plan"] = plan   # the line of the confirmed plan the agent is on
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
         self._prune(keep=job_id)
         return step
+
+    def refresh(self, job_id: str, jpeg: bytes) -> bool:
+        """A newer picture of the page for the step the job is on: replaces the latest frame in place (same step) and bumps its `rev`, so
+        the panel shows a nearly live screen without a new row for every tick. False when the job has no frame yet."""
+        rows = self.list(job_id)
+        if not rows:
+            return False
+        last = rows[-1]
+        last["rev"] = int(last.get("rev", 0)) + 1
+        folder = self._dir(job_id)
+        (folder / f"{last['step']}.jpg").write_bytes(jpeg)
+        meta = folder / "meta.jsonl"
+        meta.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+        return True
+
+    def clear(self, job_id: str) -> None:
+        """All the pictures of a job are deleted: they show what was on the person's screen. Only when the person closes the navigation."""
+        shutil.rmtree(self._dir(job_id), ignore_errors=True)
 
     def list(self, job_id: str) -> list[dict]:
         meta = self._dir(job_id) / "meta.jsonl"
