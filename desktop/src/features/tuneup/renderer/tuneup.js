@@ -18,7 +18,7 @@
     let off = null;
 
     const stop = () => { if (off) { off(); off = null; } };
-    const close = onClose ? el('button', { type: 'button', textContent: 'Voltar', onclick: () => { stop(); onClose(); } }) : null;
+    const close = onClose ? el('button', { type: 'button', className: 'ghost', textContent: 'Voltar', onclick: () => { stop(); onClose(); } }) : null;
 
     function view(...nodes) { box.replaceChildren(el('div', { className: 'tuneup' }, ...nodes)); }
 
@@ -60,7 +60,7 @@
         el('p', { className: 'tu-estimate', textContent: data.estimate.text }),
         el('p', { className: 'muted', textContent: 'Isso é o que foi medido neste computador agora, não uma promessa de velocidade. Nada é feito sem você marcar e confirmar.' }),
         ...(groups.length ? groups : [el('p', { textContent: 'Não encontrei nada para melhorar.' })]),
-        el('div', { className: 'actions' }, ...(close ? [close] : []), el('button', { type: 'button', textContent: 'Analisar de novo', onclick: analyse }), applyBtn),
+        el('div', { className: 'actions' }, ...(close ? [close] : []), el('button', { type: 'button', className: 'ghost', textContent: 'Analisar de novo', onclick: analyse }), applyBtn),
       );
       refresh();
     }
@@ -68,7 +68,7 @@
     function confirmStep() {
       const groups = M.confirmGroups(data.items, selected);
       const go = el('button', { type: 'button', className: 'primary', textContent: 'Confirmar e aplicar', onclick: run });
-      const back = el('button', { type: 'button', textContent: 'Voltar', onclick: renderList });
+      const back = el('button', { type: 'button', className: 'ghost', textContent: 'Voltar', onclick: renderList });
       view(
         el('h3', { textContent: 'Confirme o que será feito' }),
         ...groups.map((g) => el('div', { className: 'tu-confirm' }, el('strong', { textContent: g.effect }), el('ul', {}, ...g.items.map((i) => el('li', { textContent: `${i.label}${i.bytes != null ? ` (${M.sizeText(i.bytes)})` : ''}` }))))),
@@ -83,13 +83,13 @@
       off = api.onProgress((p) => { status.textContent = `Aplicando ${p.done + 1} de ${p.total}: ${p.label}`; });
       const report = await api.apply([...selected]);
       stop();
-      if (!report || !report.ok) { view(el('p', { className: 'tu-error', role: 'alert', textContent: (report && report.error) || 'A limpeza não terminou.' }), el('button', { type: 'button', textContent: 'Analisar de novo', onclick: analyse })); return; }
+      if (!report || !report.ok) { view(el('p', { className: 'tu-error', role: 'alert', textContent: (report && report.error) || 'A limpeza não terminou.' }), el('button', { type: 'button', className: 'ghost', textContent: 'Analisar de novo', onclick: analyse })); return; }
       renderReport(report);
     }
 
     function renderReport(report) {
       const undoRows = (report.undo || []).map((u) => {
-        const b = el('button', { type: 'button', textContent: `Desfazer: ${u.label}` });
+        const b = el('button', { type: 'button', className: 'ghost small', textContent: `Desfazer: ${u.label}` });
         b.onclick = async () => { b.disabled = true; const r = await api.undo(u.id); b.textContent = r && r.ok ? `Desfeito: ${u.label}` : (r && r.error) || 'Não consegui desfazer.'; };
         return b;
       });
@@ -98,7 +98,7 @@
         el('p', { className: 'tu-estimate', textContent: M.reportText(report) }),
         el('ul', { className: 'tu-report' }, ...report.results.map((r) => el('li', { className: `tu-${r.status}`, textContent: `${r.label}: ${r.note || r.status}` }))),
         ...(undoRows.length ? [el('div', { className: 'tu-undo' }, ...undoRows)] : []),
-        el('div', { className: 'actions' }, ...(close ? [close] : []), el('button', { type: 'button', textContent: 'Analisar de novo', onclick: analyse })),
+        el('div', { className: 'actions' }, ...(close ? [close] : []), el('button', { type: 'button', className: 'ghost', textContent: 'Analisar de novo', onclick: analyse })),
       );
     }
 

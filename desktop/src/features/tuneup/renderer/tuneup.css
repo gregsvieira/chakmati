@@ -1,18 +1,24 @@
-.tuneup { display: flex; flex-direction: column; gap: 8px; }
-.tuneup .muted { color: var(--muted, #5b6679); margin: 2px 0; font-size: 0.92em; }
+/* Fits the narrow panel and the installer: nothing is wider than its box, long names wrap, the buttons use the app's own classes (ghost / primary). */
+.tuneup, .tuneup * { box-sizing: border-box; }
+.tuneup { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 100%; min-width: 0; overflow-x: hidden; }
+.tuneup p, .tuneup h3 { margin: 2px 0; overflow-wrap: anywhere; }
+.tuneup .muted { color: var(--muted, #5b6679); font-size: 0.92em; }
 .tu-estimate { font-weight: 600; margin: 6px 0; }
 .tu-status { color: var(--muted, #5b6679); }
 .tu-error { color: #b3261e; }
+.tu-group { min-width: 0; }
 .tu-group h3 { margin: 14px 0 2px; font-size: 1.02em; }
-.tu-item { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; margin: 5px 0; border: 1px solid var(--rule, #d6dbe6); border-radius: 10px; background: var(--surface-2, #f4f6fa); cursor: pointer; }
+.tu-item { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 10px; width: 100%; min-width: 0; padding: 8px 10px; margin: 5px 0; border: 1px solid var(--rule, #d6dbe6); border-radius: 10px; background: var(--surface-2, rgba(255, 255, 255, 0.06)); cursor: pointer; }
 .tu-item input { margin-top: 4px; flex: none; }
-.tu-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.tu-text small { color: var(--muted, #5b6679); line-height: 1.35; overflow-wrap: anywhere; }
-.tu-tags { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 0.85em; }
+.tu-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.tu-text strong, .tu-text small { overflow-wrap: anywhere; }
+.tu-text small { color: var(--muted, #5b6679); line-height: 1.35; }
+.tu-tags { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px 10px; padding-left: 26px; font-size: 0.85em; }
 .tu-tags em { font-style: normal; color: var(--muted, #5b6679); }
-.tu-tags .tu-warn { color: #b3261e; }
-.tu-confirm { margin: 6px 0; }
-.tu-confirm ul, .tu-report { margin: 4px 0 4px 18px; padding: 0; max-height: 28vh; overflow-y: auto; }
-.tu-report .tu-error, .tu-report .tu-skipped { color: #b3261e; }
+.tu-tags .tu-warn { color: #e0675e; }
+.tu-confirm { margin: 6px 0; min-width: 0; }
+.tu-confirm ul, .tu-report { margin: 4px 0 4px 18px; padding: 0; max-height: 28vh; overflow-y: auto; overflow-wrap: anywhere; }
+.tu-report .tu-error, .tu-report .tu-skipped { color: #e0675e; }
 .tu-undo { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .tuneup .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.tuneup .actions button { flex: 0 1 auto; min-width: 0; }
