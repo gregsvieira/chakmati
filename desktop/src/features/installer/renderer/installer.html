@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="../../../shared/ui/theme.css">
   <link rel="stylesheet" href="../../../shared/ui/robot.css">
   <link rel="stylesheet" href="installer.css">
+  <link rel="stylesheet" href="../../tuneup/renderer/tuneup.css">
 </head>
 <body>
   <main>
@@ -20,6 +21,10 @@
         <p id="quip" class="quip-bubble"></p>
       </div>
       <p id="verdict" class="verdict"></p>
+      <div id="tuneup-offer" class="card" hidden>
+        <p><strong>Quer melhorar o desempenho deste computador?</strong> O Chakmati mede o que dá para limpar (cache, sobras de programas, itens que abrem com o sistema) e mostra a estimativa. Nada é feito sem você marcar e confirmar.</p>
+        <button id="tuneup-open" type="button">Melhorar o desempenho</button>
+      </div>
       <ul id="reasons"></ul>
       <div id="ollama-help" class="card" hidden>
         <p><strong>Recomendado:</strong> instalar e abrir o Ollama, que roda o modelo de linguagem no seu computador. Ele é necessário para o modelo local. Se você for usar só a sua assinatura de IA paga, pode continuar sem ele.</p>
@@ -27,6 +32,11 @@
         <button id="recheck" type="button">Verificar de novo</button>
       </div>
       <div class="actions"><button id="to-options" type="button" class="primary">Continuar</button></div>
+    </section>
+
+    <section id="s-tuneup" hidden>
+      <h2>Melhorar o desempenho</h2>
+      <div id="tuneup-box"></div>
     </section>
 
     <section id="s-profile" hidden>
@@ -184,6 +194,8 @@
   </div>
 
   <script src="../../whatsapp/notice-gate.js"></script>
+  <script src="../../tuneup/model.js"></script>
+  <script src="../../tuneup/renderer/tuneup.js"></script>
   <script src="../../../shared/ui/robot.js"></script>
   <script src="../../home/modal-logic.js"></script>
   <script src="../../home/renderer/flow.js"></script>

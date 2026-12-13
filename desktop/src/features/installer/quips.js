@@ -3,18 +3,19 @@
 // a prize (absurd praise), a very strong one like a relic (mock disdain). A computer in between gets nothing, and so does one that
 // cannot run the app (no joking at the verdict). The line alternates between the computers' remarks from one opening of the wizard to the next, but within one opening it is always the same, so "check again" does not change it.
 
+const IRONY = ' (ironia)';   // every line ends with it, so nobody takes the joke for a real remark about the computer
 const PRAISE = Object.freeze([
   'Nossa, é uma honra ser convidado para essa máquina da NASA!',
   'Então esse é o computador de lançamento da SpaceX?',
   'Um computador desses merecia tapete vermelho. Vou entrar de gravata.',
   'Uau, o supercomputador que calculou o caminho até a Lua? Estou emocionado.',
-]);
+].map((line) => line + IRONY));
 
 const TEASE = Object.freeze([
   'É a primeira vez que tentam me rodar no laptop da Xuxa.',
   'Esse é o computador do Show do Milhão?',
   'Uau. Esse PC só não é mais potente que a minha torradeira Jorges Formgrill.',
-]);
+].map((line) => line + IRONY));
 
 const STRONG = Object.freeze({ ramGb: 15, cores: 8 }); // "well above what is asked": 16 GB and 8 cores (the same line the wizard uses for the full model)
 

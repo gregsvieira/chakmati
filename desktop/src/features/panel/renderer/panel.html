@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="../../../shared/ui/robot.css">
   <link rel="stylesheet" href="panel.css">
   <link rel="stylesheet" href="glass.css">
+  <link rel="stylesheet" href="../../tuneup/renderer/tuneup.css">
 </head>
 <body data-flat data-still>   <!-- the defaults: no glass, no animations, until the settings arrive -->
   <div id="panel" data-screen="main">
@@ -233,6 +234,12 @@
               <small>As mensagens que você pedir ao Chakmati para enviar saem na hora, sem o botão Aprovar. Agenda continua pedindo. Desligue se quiser conferir cada envio.</small></span></label>
         </section>
         <section class="cat">
+          <h3>Desempenho do computador</h3>
+          <p class="hint">Mede o que dá para limpar neste computador (cache, sobras de programas, itens que abrem com o sistema). Nada é feito sem você marcar e confirmar.</p>
+          <button id="tuneup-open" type="button">Melhorar o desempenho</button>
+          <div id="tuneup-box"></div>
+        </section>
+        <section class="cat">
           <h3>Atalhos</h3>
           <p class="hint" id="hotkeys"></p>
         </section>
@@ -421,6 +428,9 @@
   <script src="../../home/renderer/home.js"></script>
   <script src="../../browser/voice-answer.js"></script>
   <script src="../../browser/renderer/screen.js"></script>
+  <script src="../../tuneup/model.js"></script>
+  <script src="../../tuneup/renderer/tuneup.js"></script>
+  <script src="../../tuneup/renderer/settings-hook.js"></script>
   <script src="fold.js"></script>
   <script src="thread.js"></script>
   <script src="../../files/attach-logic.js"></script>

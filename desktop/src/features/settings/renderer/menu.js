@@ -15,6 +15,7 @@
     'Jeito de falar': { name: 'Jeito de falar', icon: 'M4 5h16v11H9l-5 4V5z' },
     'Aparência': { name: 'Aparência', icon: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2' },
     'Privacidade e envio': { name: 'Privacidade e envio', icon: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6l7-3z' },
+    'Desempenho do computador': { name: 'Desempenho', icon: 'M4 16a8 8 0 1116 0M12 16l4-5M7 19h10' },
     'Atalhos': { name: 'Atalhos', icon: 'M3 7h18v10H3zM7 11h2M11 11h2M15 11h2M7 14h10' },
   };
   const FALLBACK = 'M5 12h14M12 5v14';

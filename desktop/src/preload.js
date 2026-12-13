@@ -12,6 +12,13 @@ const send = (channel, payload) => ipcRenderer.send(channel, payload);
 
 contextBridge.exposeInMainWorld('assistant', {
   voice: { synthesize: (text, speed) => ipcRenderer.invoke('voice:synthesize', text, speed) },
+  tuneup: {
+    scan: () => ipcRenderer.invoke('tuneup:scan'),
+    apply: (ids) => ipcRenderer.invoke('tuneup:apply', Array.isArray(ids) ? ids.filter((x) => typeof x === 'string') : []),
+    undoList: () => ipcRenderer.invoke('tuneup:undo-list'),
+    undo: (id) => ipcRenderer.invoke('tuneup:undo', typeof id === 'string' ? id : ''),
+    onProgress: (cb) => listen('tuneup:progress', cb),
+  },
   installer: {
     scan: () => ipcRenderer.invoke('installer:scan'),
     plan: (selected, profile, opts) => ipcRenderer.invoke('installer:plan', selected, profile, opts),
