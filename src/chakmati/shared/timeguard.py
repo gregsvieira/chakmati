@@ -37,10 +37,11 @@ _TODAY = re.compile(
 _EVENT = re.compile(
     r"\b(quem (ganhou|venceu|foi eliminado|e o campeao|ta ganhando)|resultado d[aeo]s?|placar|classificacao|rodada|cotacao|dolar|euro hoje|"
     r"bitcoin|previsao do tempo|vai chover|noticias?|manchetes?|o que aconteceu|aconteceu|trending|em alta|"
-    r"lancamentos?|lancad[oa]s?|estreias?|estreou|estreiam)\b"
+    r"lancamentos?|lancad[oa]s?|estreias?|estreou|estreiam|"
+    r"jogos?|partidas?|tabela d[oa]|programacao|em cartaz|clima|temperatura|(como esta|qual e|qual a) (o )?(tempo|clima))\b"
 )
 _RECENT = re.compile(r"\b(ultim[oa]s?|recentes?|novidades?|atual|atualmente|agora|nesta semana|esta semana|neste mes|este mes|este ano|neste ano)\b")
-_TIMELY = re.compile(r"\b(hoje|ontem|esta semana|nesta semana|este mes|neste mes|este ano|neste ano|agora|atualmente)\b")
+_TIMELY = re.compile(r"\b(hoje|ontem|(esta|essa|nesta|nessa) semana|(esse|este|neste|nesse) (fim de semana|mes|ano)|(essa|esta|nesta|nessa) rodada|fim de semana|hoje a noite|agora|atualmente)\b")
 _YEAR = re.compile(r"\b(20\d\d)\b")
 
 
@@ -70,7 +71,7 @@ def _bissexto(t: str) -> bool:
 
 def _event_without_time(t: str) -> bool:
     """Words that are only about the present moment even without a date ("qual a cotação do dólar")."""
-    return bool(re.search(r"\b(cotacao|dolar|bitcoin|previsao do tempo|vai chover|noticias?|manchetes?|placar|classificacao|lancamentos?|estreias?)\b", t))
+    return bool(re.search(r"\b(cotacao|dolar|bitcoin|previsao do tempo|vai chover|noticias?|manchetes?|placar|classificacao|lancamentos?|estreias?|(como esta|qual e|qual a) (o )?(tempo|clima))\b", t))
 
 
 # ----------------------------------------------------------------------------- calendar arithmetic, done in code

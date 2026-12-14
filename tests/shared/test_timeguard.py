@@ -181,3 +181,20 @@ async def test_the_engine_hands_the_computed_facts_to_the_model():
     await engine.handle("quantos dias faltam para o natal?")
     system = llm.calls[0][0]["content"]
     assert "62 dias" in system and "24 de outubro de 2026" in system
+
+
+@pytest.mark.parametrize("text", [
+    "que jogos de futebol tem essa semana?", "quais os jogos de hoje?", "tem jogo do flamengo amanhã?", "que jogos passam no fim de semana",
+    "quais partidas acontecem nesta rodada", "como está o tempo hoje?", "qual o clima amanhã em São Paulo", "qual a temperatura agora",
+    "o que está em cartaz nessa semana", "quem ganhou o jogo do corinthians ontem",
+])
+def test_sports_weather_and_this_week_questions_need_the_web(text):
+    assert needs_web(text, NOW) is True, text
+
+
+@pytest.mark.parametrize("text", [
+    "qual o melhor jogo de tabuleiro", "como funciona o jogo de xadrez", "jogos de futebol fazem bem para crianças?", "quanto tempo leva para ferver um ovo",
+    "o que é a temperatura de fusão do ferro", "explique o clima tropical",
+])
+def test_timeless_questions_with_the_same_words_stay_in_the_chat(text):
+    assert needs_web(text, NOW) is False, text
