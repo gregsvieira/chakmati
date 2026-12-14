@@ -29,7 +29,7 @@ function allowedRoots(platform, home, env = {}) {
   if (platform === 'darwin') {
     return {
       purge: [j('Library', 'Caches'), j('Library', 'Logs'), j('.npm', '_cacache'), j('.Trash')],
-      trash: [j('Downloads'), j('Library', 'Application Support'), j('Library', 'Preferences'), j('Library', 'Saved Application State')],
+      trash: [j('Downloads'), j('Library', 'Application Support'), j('Library', 'Preferences'), j('Library', 'Saved Application State'), env.APPLICATIONS_DIR || '/Applications'],
       startup: [j('Library', 'LaunchAgents')],
     };
   }

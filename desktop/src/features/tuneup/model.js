@@ -2,7 +2,10 @@
 // What the clean-up screen shows, as plain functions (no page needed): the groups, the sizes, and the exact list the person confirms.
 (function (root) {
   const GROUPS = [
+    ['diagnosis', 'O que mais pesa neste computador', 'Medido agora. Nada aqui é mudado automaticamente.'],
     ['space', 'Espaço em disco', 'Arquivos que só ocupam espaço.'],
+    ['effects', 'Efeitos visuais que pesam', 'Animações e transparência gastam processador e placa de vídeo. Desligar deixa o sistema mais seco, e dá para desfazer.'],
+    ['apps', 'Programas que ocupam espaço', 'Você decide o que sai. No Mac vão para a Lixeira; no Windows e no Linux o Chakmati só mostra e leva você à tela do sistema.'],
     ['leftovers', 'Sobras de programas que parecem ter saído', 'É um palpite: confira o nome de cada um. Vão para a Lixeira.'],
     ['startup', 'Abrem sozinhos com o sistema', 'Desativar faz o computador ligar mais leve. Dá para desfazer.'],
     ['background', 'Em segundo plano, usando muita memória', 'O Chakmati só pede para o programa fechar; ele não força nada.'],
@@ -24,6 +27,8 @@
     purge: 'Apagar de vez (não vai para a Lixeira)',
     trash: 'Mover para a Lixeira',
     disable: 'Desativar na inicialização (dá para desfazer)',
+    setting: 'Desligar um efeito visual (dá para desfazer)',
+    open: 'Abrir uma tela do sistema (a decisão é sua, por lá)',
     quit: 'Pedir para o programa fechar',
   };
 

@@ -25,7 +25,7 @@ function register({ deps = () => ({}) } = {}) {
     busy = true;
     try {
       const report = await apply(ids, {
-        ...deps(), journalFile: journalFile(), trashItem: (p) => shell.trashItem(p),
+        ...deps(), journalFile: journalFile(), trashItem: (p) => shell.trashItem(p), openExternal: (u) => shell.openExternal(u),
         onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('tuneup:progress', p); },
       });
       return { ok: true, ...report, undo: await undoable({ journalFile: journalFile() }) };

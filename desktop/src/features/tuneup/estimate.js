@@ -11,11 +11,13 @@ function estimate(items, selectedIds = null) {
     maxFreeBytes: sum(items, 'purge') + sum(items, 'trash'),   // everything on the list, if the person ticked it all
     startupCount: items.filter((i) => i.kind === 'disable').length,
     heavyCount: items.filter((i) => i.kind === 'quit').length,
+    effectCount: items.filter((i) => i.kind === 'setting').length,
     itemCount: items.filter((i) => i.kind !== 'tip').length,
   };
   const parts = [];
   if (out.maxFreeBytes) parts.push(`até ${sizeText(out.maxFreeBytes)} para liberar`);
   if (out.startupCount) parts.push(`${out.startupCount} ${out.startupCount === 1 ? 'programa abre sozinho' : 'programas abrem sozinhos'} com o sistema`);
+  if (out.effectCount) parts.push(`${out.effectCount} efeitos visuais que dá para desligar`);
   if (out.heavyCount) parts.push(`${out.heavyCount} em segundo plano usando muita memória`);
   out.text = parts.length ? parts.join(' · ') : 'Não encontrei nada que valha a pena limpar agora.';
   return out;
