@@ -88,6 +88,26 @@ class OllamaClient:
                 if content:
                     yield content
 
+    async def stream_with_tools(self, messages: list[dict], tools: list[dict]) -> AsyncIterator[tuple[str, object]]:
+        """Like `stream_chat`, but the model may call one of `tools`: yields ("text", piece) for what it writes and ("call", {"name", "arguments"})
+        for each tool it asks for. Running the tool and asking again is the caller's job."""
+        payload = self._payload(messages, True)
+        payload["tools"] = tools
+        async with self._http.stream("POST", "/api/chat", json=payload) as response:
+            response.raise_for_status()
+            async for line in response.aiter_lines():
+                if not line.strip():
+                    continue
+                data = json.loads(line)
+                if "error" in data:
+                    raise RuntimeError(data["error"])
+                message = data.get("message", {})
+                if content := message.get("content", ""):
+                    yield "text", content
+                for call in message.get("tool_calls") or []:
+                    function = call.get("function") or {}
+                    yield "call", {"name": function.get("name", ""), "arguments": function.get("arguments")}
+
     async def chat(self, messages: list[dict[str, str]], schema: dict | None = None) -> str:
         payload = self._payload(messages, False, schema)
         response = await self._http.post("/api/chat", json=payload)
