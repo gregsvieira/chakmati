@@ -39,7 +39,8 @@ function fakeExec(table = {}) {
 
 const deps = (home, over = {}) => ({
   platform: 'darwin', home, env: {}, fs: require('node:fs/promises'), exec: fakeExec(), now: NOW, username: 'ana', selfPids: [1], uptimeSec: 3600,
-  disk: () => ({ totalGb: 500, freeGb: 300 }), appDirs: [], binDirs: [], ...over,
+  disk: () => ({ totalGb: 500, freeGb: 300 }), appDirs: [], binDirs: [], ramGb: 16,
+  appsDir: path.join(home, 'NoApplications'), sysBlock: path.join(home, 'no-sys'), procMeminfo: path.join(home, 'no-meminfo'), ...over,
 });
 
 module.exports = { DAY, NOW, makeHome, write, age, fakeExec, deps };

@@ -7,6 +7,9 @@ const { execFile } = require('node:child_process');
 const { scanDarwin } = require('./scan-darwin');
 const { scanLinux } = require('./scan-linux');
 const { scanWin32 } = require('./scan-win32');
+const effects = require('./effects');
+const { diagnose } = require('./diagnose');
+const { appItems } = require('./apps');
 
 const GB = 1024 ** 3;
 const UPTIME_TIP_DAYS = 14;
@@ -19,7 +22,7 @@ const run = (file, args) => new Promise((resolve, reject) => {
 function defaults() {
   return {
     platform: process.platform, home: nodeOs.homedir(), env: process.env, fs: fsp, exec: run, now: Date.now(), username: nodeOs.userInfo().username,
-    selfPids: [process.pid, process.ppid], uptimeSec: nodeOs.uptime(), disk: () => { const s = nodeFs.statfsSync(nodeOs.homedir()); return { totalGb: Number(s.blocks) * Number(s.bsize) / GB, freeGb: Number(s.bavail) * Number(s.bsize) / GB }; },
+    selfPids: [process.pid, process.ppid], ramGb: nodeOs.totalmem() / GB, uptimeSec: nodeOs.uptime(), disk: () => { const s = nodeFs.statfsSync(nodeOs.homedir()); return { totalGb: Number(s.blocks) * Number(s.bsize) / GB, freeGb: Number(s.bavail) * Number(s.bsize) / GB }; },
   };
 }
 
@@ -42,7 +45,9 @@ async function scan(over = {}) {
   const deps = { ...defaults(), ...over };
   const scanner = { darwin: scanDarwin, linux: scanLinux, win32: scanWin32 }[deps.platform];
   const found = scanner ? await scanner(deps) : [];
-  return [...found, ...tips(deps)];
+  const why = await diagnose(deps);   // what makes this computer slow, from what can be measured
+  const more = [...await effects.list(deps), ...await appItems({ ...deps, lowEnd: why.lowEnd })];
+  return [...why.items, ...found, ...more, ...tips(deps)];
 }
 
 // What the page gets: everything but the targets.

@@ -7,6 +7,8 @@ const fsp = require('node:fs/promises');
 const { scan, defaults } = require('./scan');
 const { purgeDir, skipNames } = require('./fsutil');
 const { allowed } = require('./guards');
+const effects = require('./effects');
+const { OPEN_TARGETS } = require('./apps');
 
 const MAX_IDS = 200;
 const SAFE_APP_NAME = /^[\w .+()-]{1,80}$/;
@@ -65,11 +67,29 @@ async function undo(entryId, over) {
     if (e.type === 'plist') await fs.rename(e.to, e.from);
     else if (e.type === 'desktop') await fs.writeFile(e.path, e.original, 'utf8');
     else if (e.type === 'reg') await deps.exec('reg', ['add', e.key, '/v', e.name, '/t', e.regType, '/d', e.data, '/f']);
+    else if (e.type === 'setting') { if (!(await effects.restore(e.def, e.prev, deps))) return { ok: false, error: 'Não consegui desfazer.' }; }
     else return { ok: false, error: 'Não consegui desfazer.' };
   } catch { return { ok: false, error: 'Não consegui desfazer: o arquivo mudou de lugar.' }; }
   e.undone = true;
   await writeJournal(deps.journalFile, list, fs);
   return { ok: true };
+}
+
+async function setting(it, deps, fs) {
+  const defId = it.target.def;
+  const done = await effects.turnOff(defId, deps);
+  if (!done.ok) return { status: 'skipped', note: 'O sistema não aceitou a mudança por aqui. Faça pelas configurações do próprio sistema (Acessibilidade ou Personalização).' };
+  const list = await readJournal(deps.journalFile, fs);
+  list.push({ id: nodeCrypto.randomUUID(), type: 'setting', def: defId, prev: done.prev, label: it.label, at: deps.now });
+  await writeJournal(deps.journalFile, list, fs);
+  return { status: 'done', note: 'Desligado. Dá para desfazer.' };
+}
+
+async function openScreen(it, deps) {
+  const t = OPEN_TARGETS[it.target.open];
+  if (!t || t.os !== deps.platform || typeof deps.openExternal !== 'function') return { status: 'skipped', note: OUTSIDE };
+  await deps.openExternal(t.url);
+  return { status: 'done', note: 'Abri a tela do sistema: o resto é com você, por lá.' };
 }
 
 async function quit(it, deps) {
@@ -111,7 +131,9 @@ async function apply(ids, over = {}) {
       } else if (it.kind === 'trash') {
         if (!(await allowed('trash', it.target.path, deps))) r = { status: 'skipped', note: OUTSIDE };
         else { await deps.trashItem(it.target.path); r = { status: 'done', movedBytes: it.bytes || 0, note: 'Está na Lixeira: o espaço volta quando você esvaziá-la.' }; }
-      } else if (it.kind === 'disable') r = await disable(it, deps, fs);
+      } else if (it.kind === 'setting') r = await setting(it, deps, fs);
+      else if (it.kind === 'open') r = await openScreen(it, deps);
+      else if (it.kind === 'disable') r = await disable(it, deps, fs);
       else if (it.kind === 'quit') r = await quit(it, deps);
       else r = { status: 'skipped', note: 'Tipo desconhecido.' };
       const done = { ...base, ...r };
