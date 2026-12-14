@@ -189,3 +189,21 @@ async def test_an_explicit_num_predict_wins_over_the_schema_bound():
     await client.chat([{"role": "user", "content": "hi"}], schema={"type": "object"})
     await client.aclose()
     assert seen["options"] == {"num_predict": 200, "temperature": 0}
+
+
+async def test_stream_with_tools_sends_the_tools_and_yields_text_and_calls():
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        lines = [
+            {"message": {"content": "Vou "}},
+            {"message": {"content": "", "tool_calls": [{"function": {"name": "search_web", "arguments": {"query": "jogos hoje"}}}]}},
+            {"message": {"content": ""}, "done": True},
+        ]
+        return httpx.Response(200, content="\n".join(json.dumps(x) for x in lines))
+
+    tools = [{"type": "function", "function": {"name": "search_web"}}]
+    got = [item async for item in make_client(handler).stream_with_tools([{"role": "user", "content": "x"}], tools)]
+    assert seen["body"]["tools"] == tools and seen["body"]["stream"] is True
+    assert got == [("text", "Vou "), ("call", {"name": "search_web", "arguments": {"query": "jogos hoje"}})]

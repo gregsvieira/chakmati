@@ -17,6 +17,7 @@ from chakmati.shared.gate.base import Gate, Route
 from chakmati.shared.jobs import Job, JobStore
 from chakmati.shared.llm import ChatClient
 from chakmati.features.files.assistant import encode as file_prompt
+from chakmati.features.research import search_tool
 from chakmati.features.research.tool import ResearchTool
 
 _ROUTE_PROMPTS: dict[Route, str] = {
@@ -182,6 +183,37 @@ class Engine:
         if line := pronoun_sets.prompt_line(self._pronouns):
             messages[0]["content"] += f" {line}"
         return messages
+
+    def _can_search(self, route: Route) -> bool:
+        """The plain chat may call `search_web` when search is on and the model's client can take tools (a paid AI behind the fallback keeps the old path)."""
+        return route is Route.CHAT and self._researcher is not None and hasattr(self._llm, "stream_with_tools")
+
+    async def _reply_deltas(self, route: Route, text: str, today: str | None, offline: bool) -> AsyncIterator[str]:
+        """The model's reply as it is written. In the plain chat the model may ask for one web search first (the keyword guard in `_plan` catches the
+        common cases; this is for whatever its list missed): the search is run here, its text fenced, and the answer is written from it."""
+        messages = self._msgs(route, text, today, offline)
+        if not self._can_search(route):
+            async for delta in self._llm.stream_chat(messages):  # type: ignore[attr-defined]
+                yield delta
+            return
+        call = None
+        async for kind, value in self._llm.stream_with_tools(messages, [search_tool.SEARCH_TOOL]):  # type: ignore[attr-defined]
+            if kind == "text":
+                yield value  # type: ignore[misc]
+            elif call is None and isinstance(value, dict) and value.get("name") == search_tool.TOOL_NAME:
+                call = value  # one search per question: later calls are ignored
+        if call is None:
+            return
+        result, urls = await search_tool.run(self._researcher, call.get("arguments"))  # type: ignore[arg-type]
+        asked = [{"role": "assistant", "content": "", "tool_calls": [{"function": {"name": search_tool.TOOL_NAME, "arguments": call.get("arguments") or {}}}]}]
+        again = [
+            {"role": "system", "content": search_tool.system_after_search(messages[0]["content"], today_line(self._clock()))},
+            messages[1], *asked, {"role": "tool", "tool_name": search_tool.TOOL_NAME, "content": result},
+        ]
+        async for delta in self._llm.stream_chat(again):  # type: ignore[attr-defined]  # no tools offered now: it cannot loop
+            yield delta
+        if urls:
+            yield "\n\nFontes:\n" + "\n".join(f"- {u}" for u in urls)
 
     async def _flavored_stream(self, deltas: AsyncIterator[str]) -> AsyncIterator[str]:
         """The model's pieces as they come, except that a short answer is held until it is complete, so the opening and closing can go around it
@@ -353,7 +385,10 @@ class Engine:
             return Reply("job", Route.BROWSER, job_id=job_id)
         route, today, offline = await self._plan(text)
         if not route.is_slow:
-            answer = await self._llm.chat(self._msgs(route, text, today, offline))
+            if self._can_search(route):
+                answer = "".join([piece async for piece in self._reply_deltas(route, text, today, offline)])
+            else:
+                answer = await self._llm.chat(self._msgs(route, text, today, offline))
             return Reply("answer", route, text=self._flavored(answer))
         job_id = self._store.create(route.value, text)
         self._notify_job()
@@ -431,7 +466,7 @@ class Engine:
             yield {"type": "job", "job_id": job_id, "route": route.value}
             return
         parts: list[str] = []
-        async for delta in self._flavored_stream(self._llm.stream_chat(self._msgs(route, text, today, offline))):  # type: ignore[attr-defined]
+        async for delta in self._flavored_stream(self._reply_deltas(route, text, today, offline)):
             parts.append(delta)
             yield {"type": "delta", "text": delta}
         yield {"type": "done", "result": "".join(parts)}
