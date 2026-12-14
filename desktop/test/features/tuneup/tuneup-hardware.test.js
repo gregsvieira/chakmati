@@ -124,7 +124,7 @@ test('diagnosis: HD on macOS, SSD on Linux, HD on Windows; memory and swap', asy
 test('diagnosis items: an HD, little memory and swap in use are said plainly; a healthy computer gets none', async () => {
   const home = makeHome();
   const slow = await diagnose(deps(home, { ramGb: 3.7, exec: fakeExec({ 'diskutil info /': 'Solid State: No', 'sysctl -n vm.swapusage': 'total = 4096.00M  used = 2048.00M  free = 2048.00M' }) }));
-  assert.deepEqual(slow.items.map((i) => i.id), ['tip:hdd', 'tip:ram', 'tip:swap']);
+  assert.deepEqual(slow.items.map((i) => i.id), ['tip:hdd', 'tip:ram', 'tip:memory']);
   assert.equal(slow.lowEnd, true);
   const fine = await diagnose(deps(home, { ramGb: 16, exec: fakeExec({ 'diskutil info /': 'Solid State: Yes', 'sysctl -n vm.swapusage': 'total = 1024.00M  used = 10.00M  free = 1014.00M' }) }));
   assert.deepEqual(fine.items, []);
@@ -207,4 +207,17 @@ test('the estimate counts the effects, the screen groups put the diagnosis first
   assert.deepEqual(M.groupItems(items).map((g) => g.id), ['diagnosis', 'effects', 'apps']);
   const sel = new Set(['s1', 'o1']);
   assert.deepEqual(M.confirmGroups(items, sel).map((g) => g.kind), ['setting', 'open']);
+});
+
+test('swap in use is not a alarm by itself: with plenty of memory free it is explained as old leftovers; when memory is tight it names who uses it', async () => {
+  const home = makeHome();
+  const swap = 'total = 5120.00M  used = 4578.50M  free = 541.50M  (encrypted)';
+  const ps = '  800000 /Applications/Big.app/Contents/MacOS/Big\n  500000 /Applications/Big.app/Contents/Helpers/Big Helper\n  300000 /usr/bin/other\n  10000 /bin/x\n';
+  const calm = await diagnose(deps(home, { ramGb: 24, exec: fakeExec({ 'diskutil info /': 'Solid State: Yes', 'sysctl -n vm.swapusage': swap, memory_pressure: 'System-wide memory free percentage: 35%', 'ps -axo': ps }) }));
+  assert.deepEqual(calm.items.map((i) => i.id), ['tip:swap-old']);
+  assert.match(calm.items[0].detail, /não é a causa de lentidão|Não é a causa/);
+  assert.match(calm.items[0].detail, /35%/);
+  const tight = await diagnose(deps(home, { ramGb: 24, exec: fakeExec({ 'diskutil info /': 'Solid State: Yes', 'sysctl -n vm.swapusage': swap, memory_pressure: 'System-wide memory free percentage: 8%', 'ps -axo': ps }) }));
+  assert.deepEqual(tight.items.map((i) => i.id), ['tip:memory']);
+  assert.match(tight.items[0].detail, /Big \(1270 MB\), other \(293 MB\), x \(10 MB\)/);
 });
