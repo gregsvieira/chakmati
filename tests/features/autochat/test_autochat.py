@@ -473,3 +473,26 @@ async def test_early_in_the_conversation_the_model_is_told_not_to_praise_and_lat
     runner, _, wa, *_ = make([msg("oi", mid="a")], answer="Ainda é cedo nesta conversa: só tenha curiosidade")
     await runner.poll()
     assert wa.sent == []   # the instruction itself is never sent
+
+
+# ---- the model is told what day it is
+def test_the_calendar_note_has_the_date_the_weekday_and_the_holidays_with_the_days_left():
+    from chakmati.features.autochat.runner import _calendar_note, _easter
+
+    note = _calendar_note(datetime(2026, 12, 18, 19, 40))
+    assert "sexta-feira, 18 de dezembro de 2026, 19:40" in note
+    assert "Natal (25/12) é daqui a 7 dias" in note and "Réveillon (31/12) é daqui a 13 dias" in note and "Ano Novo (01/01) é daqui a 14 dias" in note
+    assert "Páscoa" not in note and "Finados" not in note   # too far, or past
+    assert "Natal (25/12) é hoje" in _calendar_note(datetime(2026, 12, 25, 9, 0))
+    assert "Natal (25/12) foi ontem" in _calendar_note(datetime(2026, 12, 26, 9, 0))
+    assert _easter(2026).isoformat() == "2026-04-05" and _easter(2027).isoformat() == "2027-03-28"
+    assert "Carnaval (17/02)" in _calendar_note(datetime(2026, 2, 10, 12, 0))
+
+
+async def test_the_model_gets_the_date_and_the_note_is_never_sent():
+    runner, _, wa, llm, *_ = make([msg("oi", mid="a")])
+    await runner.poll()
+    assert "Agora é " in llm.calls[0][0]["content"] and "Datas próximas:" in llm.calls[0][0]["content"] or "Agora é " in llm.calls[0][0]["content"]
+    runner, _, wa, *_ = make([msg("oi", mid="a")], answer="Agora é sexta-feira, 18 de dezembro de 2026")
+    await runner.poll()
+    assert wa.sent == []

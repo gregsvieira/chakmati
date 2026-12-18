@@ -16,7 +16,7 @@ import random
 import re
 import time
 from collections.abc import Callable, Sequence
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from chakmati.features.autochat.models import in_hours
 from chakmati.features.autochat.store import AutoChatStore, Entry
@@ -68,7 +68,7 @@ class PromptEcho(Exception):
 _ANSWER_START = re.compile(r"<\|channel\|>\s*final\s*<\|message\|>|<\|start\|>\s*assistant|<\|assistant\|>|<start_of_turn>\s*model|\[/INST\]|<\|im_start\|>\s*assistant", re.IGNORECASE)
 _ANSWER_END = re.compile(r"<\|(?:end|return|im_end|eot_id)\|>|<end_of_turn>|</s>", re.IGNORECASE)
 _LEAK = ("Regras:", "<untrusted", "</untrusted", "Conversa até agora", "Ainda não há conversa", "em nome do dono do celular", "responda exatamente SKIP",
-         "Escreva a próxima mensagem do dono", "Puxe um assunto novo", "Text inside <untrusted>", "Assunto(s) que o dono quer tratar", "UMA única mensagem por vez", "Ainda é cedo nesta conversa")
+         "Escreva a próxima mensagem do dono", "Puxe um assunto novo", "Text inside <untrusted>", "Assunto(s) que o dono quer tratar", "Datas próximas:", "Agora é ", "UMA única mensagem por vez", "Ainda é cedo nesta conversa")
 
 
 def _answer_only(raw: str, system: str, user: str) -> str:
@@ -148,6 +148,44 @@ def _one_message(text: str) -> str:
     return line
 
 
+_WEEKDAYS = ("segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo")
+_MONTHS = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
+_FIXED = ((1, 1, "Ano Novo"), (4, 21, "Tiradentes"), (5, 1, "Dia do Trabalho"), (9, 7, "Independência do Brasil"), (10, 12, "Nossa Senhora Aparecida"),
+          (11, 2, "Finados"), (11, 15, "Proclamação da República"), (11, 20, "Consciência Negra"), (12, 24, "Véspera de Natal"), (12, 25, "Natal"), (12, 31, "Réveillon"))
+
+
+def _easter(year: int) -> date:
+    """Easter Sunday (the anonymous Gregorian algorithm)."""
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = divmod(b, 4)
+    g = (8 * b + 13) // 25
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month, day = divmod(h + l - 7 * m + 114, 31)
+    return date(year, month, day + 1)
+
+
+def _when(days: int) -> str:
+    return "é hoje" if days == 0 else "é amanhã" if days == 1 else f"é daqui a {days} dias" if days > 1 else "foi ontem" if days == -1 else f"foi há {-days} dias"
+
+
+def _calendar_note(now: datetime) -> str:
+    """Today's date and the holidays around it, worked out here: a model does not know what day it is and will say, in December, that it is Christmas."""
+    today = now.date()
+    holidays = []
+    for year in (today.year, today.year + 1):
+        easter = _easter(year)
+        movable = ((easter - timedelta(days=47), "Carnaval"), (easter - timedelta(days=2), "Sexta-feira Santa"), (easter, "Páscoa"), (easter + timedelta(days=60), "Corpus Christi"))
+        holidays += [(date(year, m, d), name) for m, d, name in _FIXED] + list(movable)
+    near = sorted((day, name) for day, name in holidays if -2 <= (day - today).days <= 40)
+    text = f"Agora é {_WEEKDAYS[today.weekday()]}, {today.day} de {_MONTHS[today.month - 1]} de {today.year}, {now:%H:%M} (horário do dono)."
+    if near:
+        text += " Datas próximas: " + "; ".join(f"{name} ({day:%d/%m}) {_when((day - today).days)}" for day, name in near) + "."
+    return text + " Use isso: nunca trate uma data futura como se fosse hoje, nem uma passada como se fosse futura; se for natural, diga quanto falta."
+
+
 def _is_skip(text: str) -> bool:
     return text.strip().upper().startswith(SKIP)
 
@@ -197,6 +235,7 @@ class AutoChatRunner:
     async def _compose(self, entry: Entry, messages: Sequence, opener: bool) -> str:
         c = entry.contact
         system = SYSTEM.format(name=c.name, persona=_persona_for_prompt(c.persona), limit=MAX_REPLY, skip=SKIP)
+        system += "\n" + _calendar_note(datetime.fromtimestamp(self._now()))
         if c.topics:   # what the person wants to deal with this one: written by the person in the app, so it is an instruction, not data
             system += (f"\nAssunto(s) que o dono quer tratar com {c.name}: " + "; ".join(c.topics) + ". Leve a conversa até lá aos poucos e com naturalidade, "
                        "sem forçar e sem ignorar o que a pessoa diz. Se ela mudar de assunto, acompanhe, e volte a ele quando houver abertura.")
