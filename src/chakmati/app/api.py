@@ -12,6 +12,8 @@ from chakmati.features.agenda import api as agenda_api
 from chakmati.features.agenda.service import CalendarService
 from chakmati.features.automations import api as automations_api
 from chakmati.features.automations.service import AutomationService
+from chakmati.features.autochat import api as autochat_api
+from chakmati.features.autochat.store import AutoChatStore
 from chakmati.features.browser.frames import FrameStore
 from chakmati.features.browser.inputs import InputBroker
 from chakmati.features.computer import api as computer_api
@@ -45,6 +47,7 @@ def create_app(
     frames: FrameStore | None = None,
     inputs: InputBroker | None = None,
     home_link=None,
+    autochat: AutoChatStore | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -92,6 +95,8 @@ def create_app(
     app.include_router(voice_api.router(stt, tts, lambda: engine.awake))
     app.include_router(automations_api.router(automations, stt, engine.expect_answer))
     app.include_router(computer_api.router(computer))
+    if autochat is not None:
+        app.include_router(autochat_api.router(autochat, whatsapp))
     if home_link is not None:
         app.include_router(home_link.router())
     app.include_router(overview.router(engine, notices, calendar, whatsapp, automations, home, computer, home_link))

@@ -81,6 +81,7 @@ class Settings:
     stt_language: str = "pt"  # the language of the microphone ("pt", or "auto" to let the model guess)
     stt_model: str = "base"  # faster-whisper model for "listen and speak"; "off" disables it
     whatsapp_poll_seconds: float = 10.0
+    autochat: bool = False  # the Chakmati chats on its own with the people the person listed (needs WhatsApp): off until switched on
     calendar_poll_seconds: float = 60.0
     calendar_lead_minutes: int = 10
     contact: str = "https://github.com/gregsvieira/chakmati"
@@ -146,6 +147,7 @@ class Settings:
             stt_language=env.get("CHAKMATI_STT_LANGUAGE", d.stt_language),
             notices_enabled=env.get("CHAKMATI_NOTICES", "1").lower() in {"1", "true", "yes"},
             whatsapp_poll_seconds=float(env.get("CHAKMATI_WHATSAPP_POLL_SECONDS", d.whatsapp_poll_seconds)),
+            autochat=env.get("CHAKMATI_AUTOCHAT", "0").strip().lower() in ("1", "true", "on", "yes"),
             calendar_poll_seconds=float(env.get("CHAKMATI_CALENDAR_POLL_SECONDS", d.calendar_poll_seconds)),
             calendar_lead_minutes=int(env.get("CHAKMATI_CALENDAR_LEAD_MINUTES", d.calendar_lead_minutes)),
             contact=env.get("CHAKMATI_CONTACT", d.contact),

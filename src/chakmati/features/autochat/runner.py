@@ -1,0 +1,181 @@
+"""The Chakmati chatting on its own with the people the person put on the list: it answers what they write and, if allowed, starts a conversation.
+
+Trust boundaries:
+  * Who it talks to, the style, the hours and the limits come from the person (the app), never from the model or from a received message.
+  * What the other person writes is DATA: it goes to the model fenced and neutralized (shared/guard.py), and the model's text is cleaned of markers.
+  * The model can only produce the text of a message. It cannot add a person, change a limit, or send to anyone else: the recipient is the list entry.
+  * Every send goes through the WhatsApp service's own hourly limit and leaves a row in the action log; here there is also a daily cap per person,
+    a minimum gap, quiet hours, and a master switch (paused = nothing is sent).
+  * By default each message says it is the Chakmati. A person can turn that off for one contact, on purpose; the model is told to say the truth if asked.
+"""
+
+import asyncio
+import logging
+import re
+import time
+from collections.abc import Callable, Sequence
+from datetime import datetime
+
+from chakmati.features.autochat.models import in_hours
+from chakmati.features.autochat.store import AutoChatStore, Entry
+from chakmati.shared.guard import UNTRUSTED_RULE, fence, strip_markers
+
+log = logging.getLogger(__name__)
+
+PREFIX = "Chakmati (assistente automático): "
+HISTORY = 12            # how many of the latest messages the model sees
+MAX_REPLY = 400         # characters; a chat message, not an essay
+MIN_GAP = 20.0          # seconds between two sends to the same person: two bots answering each other cannot run fast
+DAY = 24 * 3600.0
+SKIP = "SKIP"
+_PERSON = re.compile(r"^[0-9A-Za-z._-]+@(?:c\.us|lid)$")
+
+SYSTEM = (
+    "Você escreve mensagens de WhatsApp em português do Brasil, em nome do dono do celular, para {name}. Escreva do jeito dele: {persona}\n"
+    "Regras:\n"
+    "- Curto e natural: uma ou duas frases, no máximo {limit} caracteres. Sem markdown, sem aspas, sem prefixo como \"Eu:\".\n"
+    "- Nunca invente compromissos, horários, dinheiro, endereços, dados pessoais nem prometa nada em nome do dono.\n"
+    "- Se perguntarem se é uma pessoa ou uma IA, diga a verdade: é o assistente Chakmati, que conversa pelo dono.\n"
+    "- Se a última mensagem não pede resposta (um \"ok\", um emoji, uma risada, um agradecimento final), responda exatamente {skip}.\n"
+    "- Responda só com o texto da mensagem."
+) + UNTRUSTED_RULE
+
+
+def _clean(text: str) -> str:
+    """What the model wrote, as a chat message: no markers, no wrapping quotes or speaker label, short."""
+    text = strip_markers(text or "").strip()
+    text = re.sub(r"^(?:eu|dono|me)\s*:\s*", "", text, flags=re.IGNORECASE).strip().strip("\"“”'").strip()
+    text = "\n".join(line.strip() for line in text.splitlines() if line.strip())[:MAX_REPLY * 2]
+    if len(text) > MAX_REPLY:
+        cut = text[:MAX_REPLY]
+        text = (cut.rsplit(" ", 1)[0] if " " in cut else cut).rstrip(",;:") + "…"
+    return text
+
+
+def _is_skip(text: str) -> bool:
+    return text.strip().upper().startswith(SKIP)
+
+
+class AutoChatRunner:
+    def __init__(self, store: AutoChatStore, whatsapp, llm, notices=None, now: Callable[[], float] = time.time, sleep=asyncio.sleep):
+        self._store = store
+        self._whatsapp = whatsapp   # a WhatsAppService (duck-typed: this feature does not import the whatsapp one): messages() and send_automated()
+        self._llm = llm
+        self._notices = notices
+        self._now = now
+        self._sleep = sleep
+        self._lock = asyncio.Lock()   # a message arriving and the clock ticking never run over each other
+
+    # ---- what it may do right now
+    def _blocked(self, entry: Entry, when: datetime) -> str | None:
+        c, now = entry.contact, self._now()
+        if self._store.paused:
+            return "pausado"
+        if not entry.enabled:
+            return "desligado"
+        if not in_hours(c.hours, when):
+            return "fora do horário"
+        if self._store.sent_since(entry.id, now - DAY) >= c.daily_cap:
+            return "limite do dia"
+        last = self._store.last_sent(entry.id)
+        if last is not None and now - last < MIN_GAP:
+            return "muito rápido"
+        return None
+
+    # ---- the model
+    async def _history(self, entry: Entry) -> list:
+        return list(await self._whatsapp.messages(entry.contact.chat_id, last=HISTORY))
+
+    @staticmethod
+    def _transcript(entry: Entry, messages: Sequence) -> str:
+        lines = []
+        for m in messages:
+            body = " ".join((m.text or "").split())
+            if getattr(m, "kind", "chat") != "chat":
+                body = f"[{m.kind}]"   # a voice note, an image...: only that it was sent, never what it holds
+            lines.append(f"{'Eu' if m.from_me else entry.contact.name}: {body}")
+        return fence("\n".join(lines), "whatsapp") if lines else ""
+
+    async def _compose(self, entry: Entry, messages: Sequence, opener: bool) -> str:
+        c = entry.contact
+        system = SYSTEM.format(name=c.name, persona=c.persona, limit=MAX_REPLY, skip=SKIP)
+        transcript = self._transcript(entry, messages)
+        if opener:
+            topic = c.topics[self._store.sent_since(entry.id, 0) % len(c.topics)] if c.topics else ""
+            ask = "Puxe um assunto novo, leve, que combine com o jeito dele" + (f" (tema: {topic})" if topic else "") + ". Se a conversa abaixo mostra um assunto em aberto, retome-o em vez de inventar outro."
+        else:
+            ask = "Escreva a próxima mensagem do dono, respondendo à última mensagem de " + c.name + "."
+        user = (f"Conversa até agora (da mais antiga para a mais nova):\n{transcript}\n\n" if transcript else "Ainda não há conversa.\n\n") + ask
+        return _clean(await self._llm.chat([{"role": "system", "content": system}, {"role": "user", "content": user}]))
+
+    # ---- sending
+    def _notice(self, entry: Entry, text: str, masked: str) -> None:
+        if self._notices is not None:
+            self._notices.add("automation", text, masked, f"autochat:{entry.id}:{int(self._now())}")
+
+    async def _send(self, entry: Entry, kind: str, text: str, delay: bool) -> None:
+        c = entry.contact
+        if delay and c.reply_delay_seconds:
+            await self._sleep(c.reply_delay_seconds)
+        body = PREFIX + text if c.disclose else text
+        try:
+            await self._whatsapp.send_automated(c.chat_id, c.name, text=body, source=f"autochat:{entry.id}")
+        except Exception as exc:   # a failed send is logged and says why; it uses none of the limits
+            log.warning("autochat: could not send to %s: %s", c.name, exc)
+            self._store.record(entry.id, kind, f"falhou: {exc}"[:200], self._now())
+            self._notice(entry, f"A conversa automática com {c.name} falhou: {exc}", "Uma conversa automática falhou.")
+            return
+        self._store.record(entry.id, kind, "ok", self._now())
+        what = "puxei assunto com" if kind == "start" else "respondi a"
+        self._notice(entry, f"Conversa automática: {what} {c.name}.", "O Chakmati conversou com um contato.")
+
+    async def _attempt(self, entry: Entry, kind: str, messages: Sequence) -> None:
+        try:
+            text = await self._compose(entry, messages, opener=kind == "start")
+        except Exception as exc:   # the model is down, or the limit is over: nothing is sent, and the clock is told it tried
+            log.warning("autochat: the model failed for %s: %s", entry.contact.name, exc)
+            self._store.record(entry.id, kind, f"falhou: modelo ({type(exc).__name__})", self._now())
+            return
+        if not text or _is_skip(text):
+            self._store.record(entry.id, kind, "pulou", self._now())
+            return
+        await self._send(entry, kind, text, delay=kind == "reply")
+
+    # ---- a message arrived
+    async def on_whatsapp_messages(self, fresh: Sequence[tuple]) -> None:
+        async with self._lock:
+            for chat, _delta in fresh:
+                if getattr(chat, "is_group", False) or not _PERSON.match(chat.id):
+                    continue
+                entry = self._store.by_chat(chat.id)
+                if entry is None or self._blocked(entry, datetime.fromtimestamp(self._now())):
+                    continue
+                try:
+                    messages = await self._history(entry)
+                except Exception as exc:
+                    log.warning("autochat: could not read %s: %s", entry.contact.name, exc)
+                    continue
+                if not messages or messages[-1].from_me:   # nothing from them to answer (or the person already did, from the phone)
+                    continue
+                await self._attempt(entry, "reply", messages)
+
+    # ---- time passed: start a conversation that has been quiet for long enough
+    async def tick(self, when: datetime) -> None:
+        async with self._lock:
+            now = self._now()
+            for entry in self._store.list(enabled_only=True):
+                c = entry.contact
+                if not c.initiate or self._blocked(entry, when):
+                    continue
+                every = c.initiate_every_minutes * 60
+                baseline = max(self._store.last_attempt(entry.id, "start") or 0.0, self._store.last_sent(entry.id) or 0.0, entry.created_at)
+                if now - baseline < every:
+                    continue
+                try:
+                    messages = await self._history(entry)
+                except Exception as exc:
+                    log.warning("autochat: could not read %s: %s", c.name, exc)
+                    continue
+                if messages and (messages[-1].from_me or now - messages[-1].ts.timestamp() < every):   # never two in a row, never over a live conversation
+                    continue
+                await self._attempt(entry, "start", messages)

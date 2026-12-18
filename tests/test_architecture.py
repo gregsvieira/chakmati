@@ -1,7 +1,7 @@
 """The shape of the engine, enforced: features are vertical slices that stand on `shared` and never on each other.
 
     app       composes everything (engine, HTTP application, the panel's overview); may import anything
-    features  one folder per capability (agenda, automations, browser, chat, computer, home, research, whatsapp)
+    features  one folder per capability (agenda, automations, autochat, browser, chat, computer, home, research, whatsapp)
     shared    what several features need (config, llm, approvals, guard, jobs, notices, voice, gate...); imports nothing above it
 
 A feature may import `shared` and itself. Anything else needs a line in ALLOWED, with the reason, and the list should only shrink."""

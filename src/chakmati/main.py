@@ -24,6 +24,9 @@ from chakmati.features.automations.service import AutomationService
 from chakmati.features.automations.store import AutomationStore
 from chakmati.features.agenda.watcher import CalendarWatcher
 from chakmati.features.automations.ticker import AutomationTicker
+from chakmati.features.autochat.runner import AutoChatRunner
+from chakmati.features.autochat.store import AutoChatStore
+from chakmati.features.autochat.ticker import AutoChatTicker
 from chakmati.features.whatsapp.watcher import WhatsAppWatcher
 from chakmati.shared.notices import ApprovalWatcher, NoticeBoard, Notifier
 from chakmati.shared.config import Settings
@@ -122,6 +125,10 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         automation_service = AutomationService(automation_store, actions, voice, s.automations_dir, media_check=whatsapp.media_supported if whatsapp is not None else None)
         automation_runner = AutomationRunner(automation_store, whatsapp, calendar=calendar, voice_dir=s.automations_dir, home=home_service, notices=board)
         automation_assistant = AutomationAssistant(llm, automation_service, whatsapp, home=home_service)
+    autochat_store = autochat_runner = None
+    if s.autochat and whatsapp is not None:   # the Chakmati chats on its own with the listed people (Ajustes / API); off unless CHAKMATI_AUTOCHAT=1
+        autochat_store = AutoChatStore(s.db_path)
+        autochat_runner = AutoChatRunner(autochat_store, whatsapp, llm, notices=board)
     frames = browser_agent = inputs = None
     if s.browser_backend == "chrome":
         frames = FrameStore(s.browser_frames_dir)
@@ -157,10 +164,20 @@ def build_app(settings: Settings | None = None) -> FastAPI:
     events = build_whatsapp_events(s, board)
     watchers = []
     if whatsapp is not None:
-        watchers.append(WhatsAppWatcher(whatsapp, board, s.whatsapp_poll_seconds, announce_connection=events is None,
-                                      on_fresh=automation_runner.on_whatsapp_messages if automation_runner else None))
+        hooks = [r.on_whatsapp_messages for r in (automation_runner, autochat_runner) if r is not None]
+
+        async def on_fresh(fresh) -> None:   # each one hears the new messages, and one failing never keeps the other from them
+            for hook in hooks:
+                try:
+                    await hook(fresh)
+                except Exception:
+                    logging.getLogger(__name__).warning("a new-message hook failed", exc_info=True)
+
+        watchers.append(WhatsAppWatcher(whatsapp, board, s.whatsapp_poll_seconds, announce_connection=events is None, on_fresh=on_fresh if hooks else None))
         if automation_runner is not None:
             watchers.append(AutomationTicker(automation_runner))
+        if autochat_runner is not None:
+            watchers.append(AutoChatTicker(autochat_runner))
     if calendar is not None:
         watchers.append(CalendarWatcher(calendar, board, s.calendar_poll_seconds, s.calendar_lead_minutes))
     services = [x for x in (calendar, whatsapp, automation_service, home_service) if x is not None]
@@ -190,6 +207,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         on_startup=startup,
         calendar=calendar,
         whatsapp=whatsapp,
+        autochat=autochat_store,
     )
 
 
