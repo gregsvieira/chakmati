@@ -328,3 +328,13 @@ async def test_an_old_message_is_not_answered_a_blocked_one_waits_and_a_failing_
     await runner.poll()
     await runner.poll()
     assert len(llm.calls) == 1 and wa.sent == []
+
+
+async def test_laughter_is_asked_for_sparingly_and_never_twice_in_a_row():
+    runner, _, wa, llm, *_ = make([msg("conta uma", mid="a")], answer="kkkk boa 😂")
+    await runner.poll()
+    assert "kkkk" in wa.sent[0]["text"]   # nothing laughed lately: it may
+    assert "muita moderação" in llm.calls[0][0]["content"]
+    runner, _, wa, *_ = make([msg("kkk verdade", from_me=True, age=5, mid="x"), msg("me conta mais", age=1, mid="y")], answer="kkkk boa 😂 que isso")
+    await runner.poll()
+    assert wa.sent[0]["text"] == PREFIX + "boa que isso"   # we laughed a moment ago: no laugh now

@@ -37,6 +37,7 @@ SYSTEM = (
     "Regras:\n"
     "- Curto e natural: uma ou duas frases, no máximo {limit} caracteres. Sem markdown, sem aspas, sem prefixo como \"Eu:\".\n"
     "- Nunca invente compromissos, horários, dinheiro, endereços, dados pessoais nem prometa nada em nome do dono.\n"
+    "- Risadas (kkk, haha, rs, emojis de rir) com muita moderação: na maioria das mensagens, nenhuma. Nunca em duas mensagens seguidas, e só quando algo for realmente engraçado.\n"
     "- Se perguntarem se é uma pessoa ou uma IA, diga a verdade: é o assistente Chakmati, que conversa pelo dono.\n"
     "- Se a última mensagem não pede resposta (um \"ok\", um emoji, uma risada, um agradecimento final), responda exatamente {skip}.\n"
     "- Responda só com o texto da mensagem."
@@ -82,6 +83,21 @@ def _answer_only(raw: str, system: str, user: str) -> str:
 
 def _leaks_the_prompt(text: str, persona: str) -> bool:
     return any(f in text for f in _LEAK) or (len(persona) >= 12 and persona in text)
+
+
+_LAUGH = re.compile(r"(?<!\w)(?:k{2,}|(?:ha){2,}h?|(?:he){2,}h?|(?:rs){1,}|r{1}s{2,})(?!\w)|[😂🤣😆😹]", re.IGNORECASE)
+
+
+def _laughs(text: str) -> bool:
+    return bool(_LAUGH.search(text or ""))
+
+
+def _less_laughter(text: str, history: Sequence) -> str:
+    """No laugh in a row: if one of the last messages we sent already laughed, the laugh is taken out of this one."""
+    if not any(m.from_me and _laughs(m.text) for m in list(history)[-6:]):
+        return text
+    out = re.sub(r"[ \t]{2,}", " ", _LAUGH.sub("", text)).strip(" \t,;")
+    return out or text
 
 
 def _is_skip(text: str) -> bool:
@@ -139,7 +155,7 @@ class AutoChatRunner:
             ask = "Escreva a próxima mensagem do dono, respondendo à última mensagem de " + c.name + "."
         user = (f"Conversa até agora (da mais antiga para a mais nova):\n{transcript}\n\n" if transcript else "Ainda não há conversa.\n\n") + ask
         raw = await self._llm.chat([{"role": "system", "content": system}, {"role": "user", "content": user}])
-        text = _clean(_answer_only(raw, system, user))
+        text = _less_laughter(_clean(_answer_only(raw, system, user)), messages)
         if _leaks_the_prompt(text, c.persona):   # never send the instructions to a person: better to send nothing
             log.warning("autochat: the model sent the prompt back (%d characters, starts: %r)", len(raw or ""), (raw or "")[:60])
             raise PromptEcho("o modelo devolveu o prompt em vez da mensagem")
