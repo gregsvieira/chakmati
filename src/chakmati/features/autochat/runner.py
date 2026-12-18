@@ -6,7 +6,8 @@ Trust boundaries:
   * The model can only produce the text of a message. It cannot add a person, change a limit, or send to anyone else: the recipient is the list entry.
   * Every send goes through the WhatsApp service's own hourly limit and leaves a row in the action log; here there is also a daily cap per person,
     a minimum gap, quiet hours, and a master switch (paused = nothing is sent).
-  * By default each message says it is the Chakmati. A person can turn that off for one contact, on purpose; the model is told to say the truth if asked.
+  * A message goes out as plain text. A contact can have the label "Chakmati (assistente automático):" in front (`label`); either way the model is told to
+    say the truth if someone sincerely asks whether it is an AI.
 """
 
 import asyncio
@@ -152,7 +153,7 @@ class AutoChatRunner:
         c = entry.contact
         if delay and c.reply_delay_seconds:
             await self._sleep(c.reply_delay_seconds)
-        body = PREFIX + text if c.disclose else text
+        body = PREFIX + text if c.label else text
         try:
             await self._whatsapp.send_automated(c.chat_id, c.name, text=body, source=f"autochat:{entry.id}")
         except Exception as exc:   # a failed send is logged and says why; it uses none of the limits

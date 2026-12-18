@@ -66,7 +66,7 @@
     $('autochat-body').hidden = !on;
     $('autochat-status').textContent = !s.whatsapp
       ? 'Ligue o WhatsApp em Integrações para usar. O Chakmati responde e puxa assunto sozinho, em seu nome, com os contatos marcados.'
-      : 'O Chakmati responde e puxa assunto sozinho, em seu nome, com os contatos marcados abaixo. Cada mensagem diz que é do Chakmati.';
+      : 'O Chakmati responde e puxa assunto sozinho, em seu nome, com os contatos marcados abaixo.';
     if (document.activeElement !== $('autochat-persona')) $('autochat-persona').value = s.autochatPersona || '';
     $('autochat-initiate').checked = !!s.autochatInitiate;
     if (on && s.whatsapp && chats === null && !loading) load();

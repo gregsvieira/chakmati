@@ -62,7 +62,7 @@ class Board:
 
 
 def contact(**over):
-    return parse_contact({"chat_id": "111@lid", "name": "Maria", "persona": "curto e informal", "hours": {"from": "00:00", "to": "23:59"}, "reply_delay_seconds": 0, **over})
+    return parse_contact({"chat_id": "111@lid", "name": "Maria", "persona": "curto e informal", "hours": {"from": "00:00", "to": "23:59"}, "reply_delay_seconds": 0, "label": True, **over})
 
 
 def make(history=(), answer="bora sim", **over):
@@ -80,9 +80,9 @@ def make(history=(), answer="bora sim", **over):
 # ---- the list entry
 def test_a_contact_is_validated_and_a_group_is_never_allowed():
     c = parse_contact({"chat_id": "1@c.us", "name": "Ana", "persona": "x"})
-    assert (c.disclose, c.initiate, c.daily_cap, c.hours) == (True, False, 20, None)   # no quiet hours unless set
+    assert (c.label, c.initiate, c.daily_cap, c.hours) == (False, False, 20, None)   # no quiet hours unless set
     for bad in ({"chat_id": "333@g.us"}, {"chat_id": "status@broadcast"}, {"persona": ""}, {"daily_cap": 0}, {"daily_cap": True}, {"hours": {"from": "9h", "to": "22:00"}},
-                {"initiate_every_minutes": 5}, {"reply_delay_seconds": 99}, {"topics": ["a"] * 11}, {"disclose": "no"}):
+                {"initiate_every_minutes": 5}, {"reply_delay_seconds": 99}, {"topics": ["a"] * 11}, {"label": "no"}):
         with pytest.raises(ContactError):
             parse_contact({"chat_id": "1@c.us", "name": "Ana", "persona": "x", **bad})
 
@@ -103,10 +103,13 @@ async def test_it_answers_the_listed_person_with_the_label_and_records_it():
     assert "curto e informal" in system and "<untrusted" in llm.calls[0][1]["content"]
 
 
-async def test_disclose_off_is_a_per_contact_choice():
-    runner, _, wa, *_ = make([msg("oi")], disclose=False)
+async def test_the_label_is_a_per_contact_choice_and_off_by_default():
+    runner, _, wa, *_ = make([msg("oi")], label=False)
     await runner.on_whatsapp_messages([(MARIA, 1)])
     assert wa.sent[0]["text"] == "bora sim"
+    runner, _, wa, *_ = make([msg("oi")], label=True)
+    await runner.on_whatsapp_messages([(MARIA, 1)])
+    assert wa.sent[0]["text"] == PREFIX + "bora sim"
 
 
 async def test_nobody_else_is_answered_and_groups_never():
@@ -228,7 +231,7 @@ def test_the_api_adds_by_name_lists_pauses_and_removes_and_writes_need_the_ui():
     body = {"name": "maria", "persona": "curto", "initiate": True}
     assert c.post("/autochat/contacts", json=body).status_code == 403
     made = c.post("/autochat/contacts", json=body, headers=UI)
-    assert made.status_code == 200 and made.json()["chat_id"] == "111@lid" and made.json()["disclose"] is True
+    assert made.status_code == 200 and made.json()["chat_id"] == "111@lid" and made.json()["label"] is False
     assert c.post("/autochat/contacts", json=body, headers=UI).status_code == 409
     assert c.post("/autochat/contacts", json={"name": "Zé", "persona": "x"}, headers=UI).status_code == 422
     assert c.post("/autochat/contacts", json={"chat_id": "333@g.us", "name": "g", "persona": "x"}, headers=UI).status_code == 422
