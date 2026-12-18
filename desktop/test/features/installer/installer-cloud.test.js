@@ -131,3 +131,28 @@ test('the integrations screen offers WhatsApp and the house, both recommended an
   assert.equal(house.label, 'Casa inteligente e Alexa');
   assert.match(house.description, /procura o Home Assistant da sua casa na rede/);
 });
+
+test('an OpenAI-compatible server: its own address, an optional key, kept out of the installer, and the engine is told the address', () => {
+  const { isCustom, cleanBaseUrl } = require('../../../src/features/engine/cloud-key');
+  assert.ok(validProvider('openai_compatible') && isCustom('openai_compatible') && !isCustom('openai'));
+  assert.equal(cleanBaseUrl(' https://abc.trycloudflare.com/v1/ '), 'https://abc.trycloudflare.com/v1');
+  assert.equal(cleanBaseUrl('http://localhost:8000/v1/chat/completions'), 'http://localhost:8000/v1');
+  for (const bad of ['', 'ftp://h/v1', 'h/v1', 'https://u:p@h/v1', 'https://h/v1?x=1', 'https://h /v1']) assert.equal(cleanBaseUrl(bad), '', bad);
+  assert.equal(normalize({ cloudProvider: 'openai_compatible', cloudModel: 'm' }).cloudProvider, '');   // no address: no connection
+  const s = normalize({ cloudProvider: 'openai_compatible', cloudModel: 'm', cloudBaseUrl: 'http://h:8000/v1' });
+  assert.deepEqual([s.cloudProvider, s.cloudBaseUrl, engineEnv(s).CHAKMATI_CLOUD_BASE_URL], ['openai_compatible', 'http://h:8000/v1', 'http://h:8000/v1']);
+  assert.equal(normalize({ cloudProvider: 'openai', cloudModel: 'm', cloudBaseUrl: 'http://h/v1' }).cloudBaseUrl, '');   // only a compatible server has one
+  assert.ok(read('features', 'installer', 'wizard.js').includes('.filter((p) => !p.custom)'));
+});
+
+test('checking a compatible server: only its own address is asked, a missing /models still proves it is there, a refused key does not pass', async () => {
+  const calls = [];
+  const fetchWith = (status) => async (url, opts) => { calls.push([url, opts.headers]); return { ok: status < 300, status }; };
+  assert.deepEqual(await checkKey('openai_compatible', '', fetchWith(200), 'https://h/v1/'), { ok: true });
+  assert.deepEqual(calls[0], ['https://h/v1/models', {}]);   // no key: no authorization header
+  assert.deepEqual(await checkKey('openai_compatible', 'sk-abcdefghijklmnop', fetchWith(404), 'https://h/v1'), { ok: true });
+  assert.deepEqual(calls[1][1], { authorization: 'Bearer sk-abcdefghijklmnop' });
+  assert.match((await checkKey('openai_compatible', 'sk-abcdefghijklmnop', fetchWith(401), 'https://h/v1')).error, /recusou a chave/);
+  assert.match((await checkKey('openai_compatible', '', fetchWith(200), 'nope')).error, /endereço/);
+  assert.match((await checkKey('openai', '', fetchWith(200))).error, /inválidos/);   // the real providers still need a key
+});

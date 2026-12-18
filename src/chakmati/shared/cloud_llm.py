@@ -7,7 +7,9 @@ that. Any other failure of the paid one (no network, a 5xx) is answered by the l
 
 An API key is not the chat subscription (Claude Pro, ChatGPT Plus...): those do not give access to an API, and the key is billed apart, by use.
 
-The key arrives in the environment of the engine (CHAKMATI_CLOUD_API_KEY) and is only ever sent to the provider's own address."""
+The key arrives in the environment of the engine (CHAKMATI_CLOUD_API_KEY) and is only ever sent to the provider's own address. For the
+"openai_compatible" provider that address is the one the person typed (CHAKMATI_CLOUD_BASE_URL, e.g. https://host/v1: a vLLM, a llama.cpp server,
+an Ollama `/v1`, a tunnel to a notebook...), and the key is optional: such a server may have none."""
 
 import json
 import logging
@@ -21,7 +23,9 @@ log = logging.getLogger("chakmati.llm")
 PROVIDERS = {
     "anthropic": {"url": "https://api.anthropic.com/v1/messages", "models": "https://api.anthropic.com/v1/models"},
     "openai": {"url": "https://api.openai.com/v1/chat/completions", "models": "https://api.openai.com/v1/models"},
+    "openai_compatible": {"url": "", "models": ""},   # the address is the person's: base_url + /chat/completions
 }
+COMPATIBLE = "openai_compatible"
 ANTHROPIC_VERSION = "2023-06-01"
 ANTHROPIC_MAX_TOKENS = 4096
 DEFAULT_COOLDOWN = 900.0  # seconds: how long the local model takes over when the provider did not say when the limit ends
@@ -45,10 +49,23 @@ class KeyRefused(CloudError):
     pass
 
 
+def chat_url(provider: str, base_url: str = "") -> str:
+    """Where the chat call goes. A compatible server is addressed by its base URL (the part before /chat/completions, e.g. https://host/v1)."""
+    if provider != COMPATIBLE:
+        return PROVIDERS[provider]["url"]
+    base = base_url.strip().rstrip("/")
+    if not base.startswith(("http://", "https://")) or len(base) <= len("https://"):
+        raise ValueError("the base URL of an OpenAI-compatible server must start with http:// or https://")
+    return base if base.endswith("/chat/completions") else f"{base}/chat/completions"
+
+
 def _headers(provider: str, key: str) -> dict[str, str]:
     if provider == "anthropic":
         return {"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"}
-    return {"authorization": f"Bearer {key}", "content-type": "application/json"}
+    headers = {"content-type": "application/json"}
+    if key:   # a self-hosted server may have no key at all
+        headers["authorization"] = f"Bearer {key}"
+    return headers
 
 
 def _retry_after(response: httpx.Response) -> float:
@@ -80,10 +97,11 @@ def _with_schema(messages: list[dict[str, str]], schema: dict | None) -> list[di
 class CloudClient:
     supports_schema = True
 
-    def __init__(self, provider: str, api_key: str, model: str, transport: httpx.AsyncBaseTransport | None = None, timeout: float = 120.0, max_tokens: int | None = None):
+    def __init__(self, provider: str, api_key: str, model: str, transport: httpx.AsyncBaseTransport | None = None, timeout: float = 120.0, max_tokens: int | None = None, base_url: str = ""):
         if provider not in PROVIDERS:
             raise ValueError(f"unknown provider: {provider}")
         self._provider, self._key, self._model, self._max_tokens = provider, api_key, model, max_tokens
+        self._url = chat_url(provider, base_url)
         self._http = httpx.AsyncClient(transport=transport, timeout=timeout)
         self.last_usage: dict[str, int] = {}
 
@@ -95,13 +113,13 @@ class CloudClient:
                 payload["system"] = system
             return payload
         payload = {"model": self._model, "messages": messages, "stream": stream}
-        if self._max_tokens:
-            payload["max_completion_tokens"] = self._max_tokens
+        if self._max_tokens:   # OpenAI's own API wants the newer name; the self-hosted servers all know the classic one
+            payload["max_tokens" if self._provider == COMPATIBLE else "max_completion_tokens"] = self._max_tokens
         return payload
 
     async def chat(self, messages: list[dict[str, str]], schema: dict | None = None) -> str:
         try:
-            response = await self._http.post(PROVIDERS[self._provider]["url"], headers=_headers(self._provider, self._key), json=self._payload(_with_schema(messages, schema), False))
+            response = await self._http.post(self._url, headers=_headers(self._provider, self._key), json=self._payload(_with_schema(messages, schema), False))
         except httpx.HTTPError as e:
             raise CloudError(f"network: {type(e).__name__}") from e
         _raise_for(response)
@@ -116,7 +134,7 @@ class CloudClient:
 
     async def stream_chat(self, messages: list[dict[str, str]]) -> AsyncIterator[str]:
         try:
-            async with self._http.stream("POST", PROVIDERS[self._provider]["url"], headers=_headers(self._provider, self._key), json=self._payload(messages, True)) as response:
+            async with self._http.stream("POST", self._url, headers=_headers(self._provider, self._key), json=self._payload(messages, True)) as response:
                 if response.status_code >= 400:
                     await response.aread()
                 _raise_for(response)

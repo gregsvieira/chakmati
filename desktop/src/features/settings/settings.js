@@ -37,8 +37,9 @@ const DEFAULTS = Object.freeze({
   research: true,         // answer questions that need the web by searching it
   browser: false,         // the automatic browser: the Chakmati drives a Chrome of its own (its own profile, a visible window) to open and read pages; off by default, the installer offers it
   home: false,            // the smart house and the Alexa's music, through Home Assistant (connected from Ajustes)
-  cloudProvider: '',      // '' | 'anthropic' | 'openai': the paid AI the person connected (its key lives in the system's store, never here); used first
+  cloudProvider: '',      // '' | 'anthropic' | 'openai' | 'openai_compatible': the AI the person connected (its key lives in the system's store, never here); used first
   cloudModel: '',
+  cloudBaseUrl: '',       // 'openai_compatible' only: the address of the server (not a secret; the key is)
   localModel: true,       // false = only the paid AI (no local model behind it when its limit is over)
   chatModel: 'qwen3.5:latest', // the Ollama model the engine chats with (the setup wizard picks the one that fits this computer)
 });
@@ -66,10 +67,12 @@ function normalize(raw) {
   if (typeof r.research === 'boolean') s.research = r.research;
   if (typeof r.browser === 'boolean') s.browser = r.browser;
   if (typeof r.home === 'boolean') s.home = r.home;
-  if (r.cloudProvider === 'anthropic' || r.cloudProvider === 'openai') s.cloudProvider = r.cloudProvider;
+  if (r.cloudProvider === 'anthropic' || r.cloudProvider === 'openai' || r.cloudProvider === 'openai_compatible') s.cloudProvider = r.cloudProvider;
+  if (typeof r.cloudBaseUrl === 'string' && /^https?:\/\/[^\s?#@]{1,190}$/.test(r.cloudBaseUrl)) s.cloudBaseUrl = r.cloudBaseUrl;
   if (typeof r.cloudModel === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/.test(r.cloudModel)) s.cloudModel = r.cloudModel;
   if (typeof r.localModel === 'boolean') s.localModel = r.localModel;
-  if (!s.cloudProvider || !s.cloudModel) { s.cloudProvider = ''; s.cloudModel = ''; s.localModel = true; }   // half a connection is no connection
+  if (s.cloudProvider !== 'openai_compatible') s.cloudBaseUrl = '';
+  if (!s.cloudProvider || !s.cloudModel || (s.cloudProvider === 'openai_compatible' && !s.cloudBaseUrl)) { s.cloudProvider = ''; s.cloudModel = ''; s.cloudBaseUrl = ''; s.localModel = true; }   // half a connection is no connection
   if (typeof r.chatModel === 'string' && /^[a-z0-9][a-z0-9._:-]{0,63}$/i.test(r.chatModel)) s.chatModel = r.chatModel;
   if (SIDES.includes(r.bubbleSide)) s.bubbleSide = r.bubbleSide;
   if (MOODS.includes(r.mood)) s.mood = r.mood;
@@ -101,6 +104,7 @@ function engineEnv(settings, { searxng = false } = {}) {
     CHAKMATI_CHAT_MODEL: settings.chatModel,
     CHAKMATI_CLOUD_PROVIDER: settings.cloudProvider,
     CHAKMATI_CLOUD_MODEL: settings.cloudModel,
+    CHAKMATI_CLOUD_BASE_URL: settings.cloudBaseUrl,
     CHAKMATI_LOCAL_MODEL: settings.localModel ? '1' : '0',
     CHAKMATI_PERSONALITY: settings.personality,
     CHAKMATI_PRONOUNS: settings.pronouns,

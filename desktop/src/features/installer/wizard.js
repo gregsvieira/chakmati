@@ -51,7 +51,7 @@ function openSetup({ ipcMain, webPreferences, settingsFile, engine = null, onClo
         disk: hw.freeDiskGb === null ? 'não consegui medir' : `${hw.freeDiskGb} GB livres`,
       },
       profile: PROFILE,
-      providers: Object.values(cloudKey.PROVIDERS).map((p) => ({ id: p.id, label: p.label, defaultModel: p.defaultModel, keyHelp: p.keyHelp })),
+      providers: Object.values(cloudKey.PROVIDERS).filter((p) => !p.custom).map((p) => ({ id: p.id, label: p.label, defaultModel: p.defaultModel, keyHelp: p.keyHelp })),
       engineText: engine ? formatSize(ENGINE.baseMb) : null, // the engine is only prepared by the installed app
       model: model && { id: model.id, label: model.label, sizeText: formatSize(model.diskMb) },
       options: optionsFor(hw.platform, { packaged: !!engine }).filter((o) => o.id !== 'home').filter((o) => o.id !== 'reasoning' || reasoningFor(hw)).map((o) => ({

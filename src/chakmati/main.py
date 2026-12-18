@@ -44,7 +44,7 @@ from chakmati.features.research.tool import ResearchTool
 from chakmati.features.computer.assistant import ComputerAssistant
 from chakmati.features.computer.service import ComputerService
 from chakmati.features.home.api import HomeLink
-from chakmati.shared.cloud_llm import CloudClient, FallbackClient
+from chakmati.shared.cloud_llm import COMPATIBLE, CloudClient, FallbackClient
 from chakmati.features.home.docker import DockerHome
 from chakmati.features.home.docker_setup import DockerSetup
 from chakmati.features.home.install import HomeInstaller
@@ -60,8 +60,10 @@ from chakmati.features.whatsapp.factory import build_whatsapp, build_whatsapp_ev
 
 def _chat_client(s: Settings, local: OllamaClient, max_tokens: int | None = None):
     """The local model alone, or (when the person connected a paid AI) the paid AI first with the local model behind it for when its limit is over."""
-    if s.cloud_provider and s.cloud_api_key and s.cloud_model:
-        return FallbackClient(CloudClient(s.cloud_provider, s.cloud_api_key, s.cloud_model, max_tokens=max_tokens), local if s.local_model else None)
+    compatible = s.cloud_provider == COMPATIBLE   # a server of the person's own: it needs an address, and may have no key
+    if s.cloud_provider and s.cloud_model and (s.cloud_base_url if compatible else s.cloud_api_key):
+        client = CloudClient(s.cloud_provider, s.cloud_api_key, s.cloud_model, max_tokens=max_tokens, base_url=s.cloud_base_url)
+        return FallbackClient(client, local if s.local_model else None)
     return local
 
 

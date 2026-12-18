@@ -86,7 +86,7 @@ contextBridge.exposeInMainWorld('assistant', {
     homeAlexaStatus: () => ipcRenderer.invoke('panel:home-alexa-status'),
     homeAlexaCancel: () => ipcRenderer.invoke('panel:home-alexa-cancel'),
     cloudProviders: () => ipcRenderer.invoke('panel:cloud-providers'),
-    cloudSave: (provider, key, model, local) => ipcRenderer.invoke('panel:cloud-save', typeof provider === 'string' ? provider : '', typeof key === 'string' ? key : '', typeof model === 'string' ? model : '', local !== false),
+    cloudSave: (provider, key, model, local, baseUrl) => ipcRenderer.invoke('panel:cloud-save', typeof provider === 'string' ? provider : '', typeof key === 'string' ? key : '', typeof model === 'string' ? model : '', local !== false, typeof baseUrl === 'string' ? baseUrl : ''),
     cloudRemove: () => ipcRenderer.invoke('panel:cloud-remove'),
     homeOpenHa: () => ipcRenderer.invoke('panel:home-open-ha'),
     homePlayers: () => ipcRenderer.invoke('panel:home-players'),

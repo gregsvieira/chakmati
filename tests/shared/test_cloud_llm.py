@@ -209,3 +209,40 @@ def test_settings_read_the_environment():
     s = Settings.from_env({"CHAKMATI_CLOUD_PROVIDER": "anthropic", "CHAKMATI_CLOUD_API_KEY": "k", "CHAKMATI_CLOUD_MODEL": "m", "CHAKMATI_LOCAL_MODEL": "0"})
     assert (s.cloud_provider, s.cloud_api_key, s.cloud_model, s.local_model) == ("anthropic", "k", "m", False)
     assert Settings.from_env({}).local_model is True
+
+
+async def test_openai_compatible_goes_to_the_base_url_with_or_without_a_key():
+    seen = []
+
+    def handler(request):
+        seen.append((str(request.url), request.headers, json.loads(request.content)))
+        return openai_ok(request)
+
+    keyed = CloudClient("openai_compatible", "tok", "gpt-oss", transport=transport(handler), base_url="https://abc.trycloudflare.com/v1/", max_tokens=50)
+    assert await keyed.chat(MSGS) == "olá"
+    url, headers, body = seen[-1]
+    assert url == "https://abc.trycloudflare.com/v1/chat/completions" and headers["authorization"] == "Bearer tok"
+    assert body["max_tokens"] == 50 and "max_completion_tokens" not in body
+    await CloudClient("openai_compatible", "", "m", transport=transport(handler), base_url="http://localhost:8000/v1/chat/completions").chat(MSGS)
+    url, headers, _ = seen[-1]
+    assert url == "http://localhost:8000/v1/chat/completions" and "authorization" not in headers
+
+
+async def test_openai_compatible_streams_like_openai():
+    o = "\n".join(['data: {"choices":[{"delta":{"content":"ol"}}]}', "", 'data: {"choices":[{"delta":{"content":"á"}}]}', "", "data: [DONE]", ""])
+    c = CloudClient("openai_compatible", "", "m", transport=transport(lambda r: httpx.Response(200, text=o)), base_url="http://h/v1")
+    assert "".join([p async for p in c.stream_chat(MSGS)]) == "olá"
+
+
+@pytest.mark.parametrize("base", ["", "   ", "ftp://h/v1", "h/v1", "https://"])
+def test_openai_compatible_needs_a_real_http_address(base):
+    with pytest.raises(ValueError):
+        CloudClient("openai_compatible", "", "m", base_url=base)
+
+
+def test_the_engine_builds_a_compatible_client_with_an_address_and_no_key():
+    local = OllamaClient("http://x", "qwen")
+    assert _chat_client(Settings(cloud_provider="openai_compatible", cloud_model="m"), local) is local   # no address: not enabled
+    f = _chat_client(Settings(cloud_provider="openai_compatible", cloud_model="m", cloud_base_url="http://h/v1"), local)
+    assert isinstance(f, FallbackClient) and f._fallback is local
+    assert Settings.from_env({"CHAKMATI_CLOUD_BASE_URL": "http://h/v1"}).cloud_base_url == "http://h/v1"

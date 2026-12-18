@@ -42,7 +42,7 @@ test('the main side: validates, keeps the key when it is left blank for the same
   assert.match(ipc, /validProvider\(provider\)/);
   assert.match(ipc, /validModel\(model\)/);
   assert.match(ipc, /ctx\.settings\.cloudProvider !== provider \|\| !store\(\)\.load\(\)/);
-  assert.match(ipc, /store\(\)\.clear\(\);\s*Object\.assign\(ctx\.settings, \{ cloudProvider: '', cloudModel: '', localModel: true \}\)/);
+  assert.match(ipc, /store\(\)\.clear\(\);\s*Object\.assign\(ctx\.settings, \{ cloudProvider: '', cloudModel: '', cloudBaseUrl: '', localModel: true \}\)/);
   assert.match(ipc, /if \(ctx\.engineProcess\) \{ await engine\.restartEngine\(\)/);
   assert.equal(/return \{[^}]*key[^}]*\}/.test(ipc.replace(/keepKey|key\.trim|, key,|\(key\)/g, '')), false, 'the key is never returned to the page');
   assert.match(read('app', 'ipc.js'), /cloudIpc\.register\(\)/);
@@ -52,6 +52,6 @@ test('the main side: validates, keeps the key when it is left blank for the same
 
 test('the panel state carries the choice (never the key)', () => {
   const w = read('features', 'panel', 'window.js');
-  assert.match(w, /cloudProvider: ctx\.settings\.cloudProvider, cloudModel: ctx\.settings\.cloudModel, localModel: ctx\.settings\.localModel/);
+  assert.match(w, /cloudProvider: ctx\.settings\.cloudProvider, cloudModel: ctx\.settings\.cloudModel, cloudBaseUrl: ctx\.settings\.cloudBaseUrl, localModel: ctx\.settings\.localModel/);
   assert.equal(/cloudKey|api[_-]?key/i.test(w), false);
 });
