@@ -32,6 +32,7 @@ class AutoChatStore:
                  id INTEGER PRIMARY KEY AUTOINCREMENT, contact_id TEXT NOT NULL, kind TEXT NOT NULL, outcome TEXT NOT NULL, at REAL NOT NULL
                );
                CREATE INDEX IF NOT EXISTS autochat_log_by_contact ON autochat_log (contact_id, at);
+               CREATE TABLE IF NOT EXISTS autochat_seen (contact_id TEXT PRIMARY KEY, message_id TEXT NOT NULL);
                CREATE TABLE IF NOT EXISTS autochat_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);"""
         )
         self._db.commit()
@@ -72,9 +73,21 @@ class AutoChatStore:
     def delete(self, entry_id: str) -> bool:
         with self._lock:
             self._db.execute("DELETE FROM autochat_log WHERE contact_id = ?", (entry_id,))
+            self._db.execute("DELETE FROM autochat_seen WHERE contact_id = ?", (entry_id,))
             cur = self._db.execute("DELETE FROM autochat_contacts WHERE id = ?", (entry_id,))
             self._db.commit()
             return cur.rowcount == 1
+
+    # ---- the last message of theirs that was dealt with (answered, or judged not to need an answer): the same message is never answered twice
+    def seen(self, entry_id: str) -> str | None:
+        with self._lock:
+            row = self._db.execute("SELECT message_id FROM autochat_seen WHERE contact_id = ?", (entry_id,)).fetchone()
+        return row["message_id"] if row else None
+
+    def mark_seen(self, entry_id: str, message_id: str) -> None:
+        with self._lock:
+            self._db.execute("INSERT INTO autochat_seen (contact_id, message_id) VALUES (?, ?) ON CONFLICT(contact_id) DO UPDATE SET message_id = excluded.message_id", (entry_id, message_id))
+            self._db.commit()
 
     # ---- the log: only what went out counts toward the limits; a failed attempt is logged and counts for nothing
     def record(self, entry_id: str, kind: str, outcome: str, now: float) -> None:

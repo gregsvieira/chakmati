@@ -28,6 +28,7 @@ HISTORY = 12            # how many of the latest messages the model sees
 MAX_REPLY = 400         # characters; a chat message, not an essay
 MIN_GAP = 20.0          # seconds between two sends to the same person: two bots answering each other cannot run fast
 DAY = 24 * 3600.0
+REPLY_WINDOW = 30 * 60.0   # seconds: a message older than this is not answered any more
 SKIP = "SKIP"
 _PERSON = re.compile(r"^[0-9A-Za-z._-]+@(?:c\.us|lid)$")
 
@@ -197,23 +198,49 @@ class AutoChatRunner:
                 return "falhou"
             return await self._attempt(entry, "start", messages)
 
-    # ---- a message arrived
+    # ---- a message arrived. Found by looking at the conversation itself (not at WhatsApp's unread counter: reading it on the phone or in the app
+    # zeroes the counter, and the Chakmati must answer all the same)
+    @staticmethod
+    def _key(m) -> str:
+        return str(getattr(m, "id", "") or f"{m.ts.timestamp():.0f}:{(m.text or '')[:40]}")
+
+    async def _answer(self, entry: Entry, messages: Sequence) -> None:
+        """If the last message is theirs, is recent and was not dealt with yet, answer it (once)."""
+        last = messages[-1] if messages else None
+        if last is None or last.from_me or self._key(last) == self._store.seen(entry.id):
+            return
+        if self._now() - last.ts.timestamp() > REPLY_WINDOW:   # an old message (the app was off, the person came back from a trip) is not answered out of the blue
+            self._store.mark_seen(entry.id, self._key(last))
+            return
+        if self._blocked(entry, datetime.fromtimestamp(self._now())):   # not marked: it is answered when the block is over, if still recent
+            return
+        self._store.mark_seen(entry.id, self._key(last))   # before the model: a slow or failing one must not make it answer the same message again
+        await self._attempt(entry, "reply", messages)
+
     async def on_whatsapp_messages(self, fresh: Sequence[tuple]) -> None:
+        """The notice watcher saw new unread messages: look at those conversations now (the poll below would find them within seconds anyway)."""
         async with self._lock:
             for chat, _delta in fresh:
                 if getattr(chat, "is_group", False) or not _PERSON.match(chat.id):
                     continue
                 entry = self._store.by_chat(chat.id)
-                if entry is None or self._blocked(entry, datetime.fromtimestamp(self._now())):
+                if entry is None or not entry.enabled:
                     continue
                 try:
-                    messages = await self._history(entry)
+                    await self._answer(entry, await self._history(entry))
                 except Exception as exc:
                     log.warning("autochat: could not read %s: %s", entry.contact.name, exc)
-                    continue
-                if not messages or messages[-1].from_me:   # nothing from them to answer (or the person already did, from the phone)
-                    continue
-                await self._attempt(entry, "reply", messages)
+
+    async def poll(self) -> None:
+        """Looks at each listed conversation for a message of theirs nobody answered yet."""
+        async with self._lock:
+            for entry in self._store.list(enabled_only=True):
+                if self._store.paused:
+                    return
+                try:
+                    await self._answer(entry, await self._history(entry))
+                except Exception as exc:
+                    log.warning("autochat: could not read %s: %s", entry.contact.name, exc)
 
     # ---- time passed: start a conversation that has been quiet for long enough
     async def tick(self, when: datetime) -> None:

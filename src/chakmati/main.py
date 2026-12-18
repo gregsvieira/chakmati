@@ -26,7 +26,7 @@ from chakmati.features.agenda.watcher import CalendarWatcher
 from chakmati.features.automations.ticker import AutomationTicker
 from chakmati.features.autochat.runner import AutoChatRunner
 from chakmati.features.autochat.store import AutoChatStore
-from chakmati.features.autochat.ticker import AutoChatTicker
+from chakmati.features.autochat.ticker import AutoChatPoller, AutoChatTicker
 from chakmati.features.whatsapp.watcher import WhatsAppWatcher
 from chakmati.shared.notices import ApprovalWatcher, NoticeBoard, Notifier
 from chakmati.shared.config import Settings
@@ -177,6 +177,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         if automation_runner is not None:
             watchers.append(AutomationTicker(automation_runner))
         if autochat_runner is not None:
+            watchers.append(AutoChatPoller(autochat_runner))
             watchers.append(AutoChatTicker(autochat_runner))
     if calendar is not None:
         watchers.append(CalendarWatcher(calendar, board, s.calendar_poll_seconds, s.calendar_lead_minutes))

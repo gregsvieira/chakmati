@@ -131,7 +131,8 @@ async def test_it_stays_quiet_when_paused_disabled_outside_hours_or_over_the_cap
     await runner2.on_whatsapp_messages([(MARIA, 1)])
     assert wa2.sent == []
     runner3, store3, wa3, _, clock3, _, entry3, _ = make([msg("oi")], daily_cap=2)
-    for _ in range(3):
+    for i in range(3):
+        wa3.history = [msg("oi", mid=f"m{i}")]   # a new message each time
         await runner3.on_whatsapp_messages([(MARIA, 1)])
         clock3.t += 60
     assert len(wa3.sent) == 2   # the third is over the daily cap
@@ -141,6 +142,7 @@ async def test_two_sends_are_never_less_than_a_gap_apart():
     runner, _, wa, _, clock, *_ = make([msg("oi")])
     await runner.on_whatsapp_messages([(MARIA, 1)])
     clock.t += 5
+    wa.history = [msg("e aí?", mid="m2")]   # a second message 5 s later: too soon after our last send
     await runner.on_whatsapp_messages([(MARIA, 1)])
     assert len(wa.sent) == 1
 
@@ -295,3 +297,34 @@ async def test_an_echoed_prompt_is_cut_and_a_bare_one_is_never_sent():
         assert wa.sent == [] and store.sent_since(entry.id, 0) == 0 and board.items and "não enviou nada" in board.items[0][0]
     runner, store, wa, *_ = make([], answer="Você escreve mensagens de WhatsApp em português do Brasil, em nome do dono do celular, para Maria.")
     assert await runner.start_now(store.list()[0].id) == "falhou" and wa.sent == []
+
+
+# ---- found by the conversation, not by WhatsApp's unread counter
+async def test_it_answers_even_when_the_message_was_already_read_and_never_twice_to_the_same_one():
+    runner, store, wa, *_ = make([msg("vamos jogar?", mid="a")])
+    await runner.poll()   # no unread counter involved: the person read it on the phone
+    assert len(wa.sent) == 1
+    await runner.poll()
+    await runner.on_whatsapp_messages([(MARIA, 1)])
+    assert len(wa.sent) == 1   # the same message is not answered again, by either path
+    wa.history = [msg("vamos jogar?", mid="a"), msg("bora sim", from_me=True, mid="b"), msg("e hoje?", mid="c")]
+    runner._now = lambda: T0 + 60
+    await runner.poll()
+    assert len(wa.sent) == 2
+
+
+async def test_an_old_message_is_not_answered_a_blocked_one_waits_and_a_failing_model_is_not_retried_in_a_loop():
+    runner, store, wa, _, clock, _, entry, _ = make([msg("faz tempo", age=3600, mid="old")])
+    await runner.poll()
+    assert wa.sent == []   # older than half an hour
+    runner, store, wa, _, clock, _, entry, _ = make([msg("oi", mid="n")])
+    store.set_paused(True)
+    await runner.poll()
+    assert wa.sent == []
+    store.set_paused(False)
+    await runner.poll()
+    assert len(wa.sent) == 1   # the block did not use the message up
+    runner, store, wa, llm, clock, _, entry, _ = make([msg("oi", mid="n")], answer=RuntimeError("down"))
+    await runner.poll()
+    await runner.poll()
+    assert len(llm.calls) == 1 and wa.sent == []
