@@ -266,3 +266,29 @@ def test_the_api_starts_a_conversation_on_demand_from_the_ui_only():
     assert c.post(f"/autochat/contacts/{entry.id}/start").status_code == 403
     assert c.post(f"/autochat/contacts/{entry.id}/start", headers=UI).json() == {"ok": True, "outcome": "ok"}
     assert c.post("/autochat/contacts/nope/start", headers=UI).status_code == 404
+
+
+async def test_an_echoed_prompt_is_cut_and_a_bare_one_is_never_sent():
+    # the server answers with the whole text: the prompt, then the answer
+    class Echo(FakeLLM):
+        async def chat(self, messages, schema=None):
+            self.calls.append(messages)
+            return messages[0]["content"] + "\n" + messages[1]["content"] + "\nopa, bora sim"
+
+    runner, _, wa, llm, *_ = make([msg("vamos?")])
+    runner._llm = Echo()
+    await runner.on_whatsapp_messages([(MARIA, 1)])
+    assert [m["text"] for m in wa.sent] == [PREFIX + "opa, bora sim"]
+
+    # gpt-oss' own format
+    runner, _, wa, *_ = make([msg("vamos?")], answer="<|channel|>analysis<|message|>penso...<|end|><|start|>assistant<|channel|>final<|message|>bora sim<|return|>")
+    await runner.on_whatsapp_messages([(MARIA, 1)])
+    assert wa.sent[0]["text"] == PREFIX + "bora sim"
+
+    # only the instructions came back (or the persona, or the transcript): nothing goes to the person, and it says so
+    for leaked in ("Você escreve mensagens de WhatsApp em português do Brasil, em nome do dono do celular, para Maria.", "Regras: - Curto e natural", "x <untrusted source=\"whatsapp\"> Maria: oi", "ele escreve: curto e informal, ok"):
+        runner, store, wa, _, _, board, entry, _ = make([msg("vamos?")], answer=leaked)
+        await runner.on_whatsapp_messages([(MARIA, 1)])
+        assert wa.sent == [] and store.sent_since(entry.id, 0) == 0 and board.items and "não enviou nada" in board.items[0][0]
+    runner, store, wa, *_ = make([], answer="Você escreve mensagens de WhatsApp em português do Brasil, em nome do dono do celular, para Maria.")
+    assert await runner.start_now(store.list()[0].id) == "falhou" and wa.sent == []

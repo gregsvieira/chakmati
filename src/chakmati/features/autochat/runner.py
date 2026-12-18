@@ -52,6 +52,36 @@ def _clean(text: str) -> str:
     return text
 
 
+class PromptEcho(Exception):
+    """The model sent the prompt back (or part of it) instead of a message: nothing is sent."""
+
+
+# Some servers (a notebook with a text-generation pipeline, a raw gpt-oss) answer with the whole text: the prompt, then the answer, maybe with the
+# chat template's own markers. What the person's friend receives must be the answer only.
+_ANSWER_START = re.compile(r"<\|channel\|>\s*final\s*<\|message\|>|<\|start\|>\s*assistant|<\|assistant\|>|<start_of_turn>\s*model|\[/INST\]|<\|im_start\|>\s*assistant", re.IGNORECASE)
+_ANSWER_END = re.compile(r"<\|(?:end|return|im_end|eot_id)\|>|<end_of_turn>|</s>", re.IGNORECASE)
+_LEAK = ("Regras:", "<untrusted", "</untrusted", "Conversa até agora", "Ainda não há conversa", "em nome do dono do celular", "responda exatamente SKIP",
+         "Escreva a próxima mensagem do dono", "Puxe um assunto novo", "Text inside <untrusted>")
+
+
+def _answer_only(raw: str, system: str, user: str) -> str:
+    """The model's text without an echo of what was asked: the part after the last copy of the prompt, and after the template's assistant marker."""
+    text = raw or ""
+    for prompt in (user, system):
+        cut = text.rfind(prompt.strip())
+        if cut != -1:
+            text = text[cut + len(prompt.strip()):]
+    marks = list(_ANSWER_START.finditer(text))
+    if marks:
+        text = text[marks[-1].end():]
+    end = _ANSWER_END.search(text)
+    return (text[:end.start()] if end else text).strip()
+
+
+def _leaks_the_prompt(text: str, persona: str) -> bool:
+    return any(f in text for f in _LEAK) or (len(persona) >= 12 and persona in text)
+
+
 def _is_skip(text: str) -> bool:
     return text.strip().upper().startswith(SKIP)
 
@@ -106,7 +136,12 @@ class AutoChatRunner:
         else:
             ask = "Escreva a próxima mensagem do dono, respondendo à última mensagem de " + c.name + "."
         user = (f"Conversa até agora (da mais antiga para a mais nova):\n{transcript}\n\n" if transcript else "Ainda não há conversa.\n\n") + ask
-        return _clean(await self._llm.chat([{"role": "system", "content": system}, {"role": "user", "content": user}]))
+        raw = await self._llm.chat([{"role": "system", "content": system}, {"role": "user", "content": user}])
+        text = _clean(_answer_only(raw, system, user))
+        if _leaks_the_prompt(text, c.persona):   # never send the instructions to a person: better to send nothing
+            log.warning("autochat: the model sent the prompt back (%d characters, starts: %r)", len(raw or ""), (raw or "")[:60])
+            raise PromptEcho("o modelo devolveu o prompt em vez da mensagem")
+        return text
 
     # ---- sending
     def _notice(self, entry: Entry, text: str, masked: str) -> None:
@@ -137,6 +172,7 @@ class AutoChatRunner:
         except Exception as exc:   # the model is down, or the limit is over: nothing is sent, and the clock is told it tried
             log.warning("autochat: the model failed for %s: %s", entry.contact.name, exc)
             self._store.record(entry.id, kind, f"falhou: modelo ({type(exc).__name__})", self._now())
+            self._notice(entry, f"A conversa automática com {entry.contact.name} não enviou nada: {exc if isinstance(exc, PromptEcho) else 'o modelo não respondeu'}.", "Uma conversa automática falhou.")
             return "falhou"
         if not text or _is_skip(text):
             self._store.record(entry.id, kind, "pulou", self._now())
