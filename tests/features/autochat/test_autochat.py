@@ -1,3 +1,4 @@
+import random
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -73,7 +74,9 @@ def make(history=(), answer="bora sim", **over):
         delays.append(seconds)
 
     entry = store.add(contact(**over), clock() - 10_000)
-    runner = AutoChatRunner(store, wa, llm, notices=board, now=clock, sleep=sleep)
+    rng = random.Random(0)
+    rng.random = lambda: 0.99   # no typos unless a test asks for one: the others compare texts exactly
+    runner = AutoChatRunner(store, wa, llm, notices=board, now=clock, sleep=sleep, rng=rng)
     return runner, store, wa, llm, clock, board, entry, delays
 
 
@@ -283,7 +286,7 @@ async def test_an_echoed_prompt_is_cut_and_a_bare_one_is_never_sent():
     runner, _, wa, llm, *_ = make([msg("vamos?")])
     runner._llm = Echo()
     await runner.on_whatsapp_messages([(MARIA, 1)])
-    assert [m["text"] for m in wa.sent] == [PREFIX + "opa, bora sim"]
+    assert [m["text"] for m in wa.sent] == [PREFIX + "opa bora sim"]
 
     # gpt-oss' own format
     runner, _, wa, *_ = make([msg("vamos?")], answer="<|channel|>analysis<|message|>penso...<|end|><|start|>assistant<|channel|>final<|message|>bora sim<|return|>")
@@ -338,3 +341,42 @@ async def test_laughter_is_asked_for_sparingly_and_never_twice_in_a_row():
     runner, _, wa, *_ = make([msg("kkk verdade", from_me=True, age=5, mid="x"), msg("me conta mais", age=1, mid="y")], answer="kkkk boa 😂 que isso")
     await runner.poll()
     assert wa.sent[0]["text"] == PREFIX + "boa que isso"   # we laughed a moment ago: no laugh now
+
+
+# ---- the way a friend types
+def test_casual_is_lowercase_without_punctuation_and_a_typo_is_always_a_neighbouring_key():
+    import random
+
+    from chakmati.features.autochat.runner import _NEIGHBOURS, _casual
+
+    never, always = random.Random(1), random.Random(1)
+    never.random = lambda: 0.99   # no typo
+    always.random = lambda: 0.0   # a typo, every time
+    assert _casual("Oi, tudo bem? Como foi o seu dia!", never) == "oi tudo bem? como foi o seu dia"
+    for text in ("que bom saber disso", "me conta mais sobre isso"):
+        typed = _casual(text, always)
+        diffs = [(a, b) for a, b in zip(text, typed) if a != b]
+        assert len(typed) == len(text) and len(diffs) == 1 and diffs[0][1] in _NEIGHBOURS[diffs[0][0]]
+    assert _casual("...", never) == "..."   # nothing left: the text is kept
+
+
+async def test_a_contact_is_casual_by_default_and_can_opt_out():
+    runner, _, wa, *_ = make([msg("oi", mid="a")], answer="Oi! Tudo bem?", casual=True)
+    runner._rng.random = lambda: 0.99
+    await runner.poll()
+    assert wa.sent[0]["text"] == PREFIX + "oi tudo bem?"
+    runner, _, wa, *_ = make([msg("oi", mid="a")], answer="Oi! Tudo bem?", casual=False)
+    await runner.poll()
+    assert wa.sent[0]["text"] == PREFIX + "Oi! Tudo bem?"
+
+
+def test_the_api_changes_the_style_of_a_listed_person_but_never_who_it_is():
+    store = AutoChatStore(":memory:")
+    entry = store.add(contact(), T0)
+    c = client(store)
+    assert c.patch(f"/autochat/contacts/{entry.id}", json={"persona": "novo jeito"}).status_code == 403
+    done = c.patch(f"/autochat/contacts/{entry.id}", json={"persona": "novo jeito", "initiate": True, "chat_id": "999@lid", "name": "Outro"}, headers=UI)
+    assert done.status_code == 200 and done.json()["persona"] == "novo jeito" and done.json()["initiate"] is True
+    assert done.json()["chat_id"] == "111@lid" and done.json()["name"] == "Maria"
+    assert c.patch(f"/autochat/contacts/{entry.id}", json={"persona": ""}, headers=UI).status_code == 422
+    assert c.patch("/autochat/contacts/nope", json={}, headers=UI).status_code == 404

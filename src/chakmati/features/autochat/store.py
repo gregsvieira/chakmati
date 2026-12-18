@@ -49,6 +49,12 @@ class AutoChatStore:
             self._db.commit()
         return self.get(entry_id)  # type: ignore[return-value]
 
+    def update(self, entry_id: str, contact: Contact) -> Entry | None:
+        with self._lock:
+            cur = self._db.execute("UPDATE autochat_contacts SET spec = ? WHERE id = ?", (json.dumps(contact_body(contact), ensure_ascii=False), entry_id))
+            self._db.commit()
+        return self.get(entry_id) if cur.rowcount == 1 else None
+
     def get(self, entry_id: str) -> Entry | None:
         with self._lock:
             row = self._db.execute("SELECT * FROM autochat_contacts WHERE id = ?", (entry_id,)).fetchone()

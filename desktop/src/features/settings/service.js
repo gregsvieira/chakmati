@@ -18,6 +18,12 @@ function persistSettings() {
   if (ctx.settingsFile) settingsLib.save(ctx.settingsFile, ctx.settings);
 }
 
+// The contacts already ticked follow the style and the choice of Ajustes at once (the engine keeps them per person). Best effort: an engine without the feature says no.
+function syncAutochat() {
+  if (!ctx.settings.autochat || !ctx.state.engineUp) return;
+  ctx.engine.autochatSync({ persona: ctx.settings.autochatPersona, initiate: ctx.settings.autochatInitiate }).catch(() => { /* the next change tries again */ });
+}
+
 function updateSetting(key, value) {
   if (process.env.CHAKMATI_DEBUG_WINDOWS === '1') { try { fs.appendFileSync(path.join(app.getPath('userData'), 'window-debug.log'), `${new Date().toISOString()} SETTING ${key}=${JSON.stringify(value)}\n`); } catch { /* debugging only */ } }
   if (key === 'protect' && typeof value === 'boolean') ctx.settings.protect = value;
@@ -60,11 +66,12 @@ function updateSetting(key, value) {
     ctx.settings.autochat = value;   // the engine reads it at start
     if (ctx.engineProcess) engineService.restartEngine().then(engineService.refreshOverview);
   }
-  else if (key === 'autochatInitiate' && typeof value === 'boolean') ctx.settings.autochatInitiate = value;   // only given to the contacts ticked from now on
+  else if (key === 'autochatInitiate' && typeof value === 'boolean') { ctx.settings.autochatInitiate = value; syncAutochat(); }
   else if (key === 'autochatPersona' && typeof value === 'string') {
     const before = ctx.settings.autochatPersona;
     ctx.settings = settingsLib.normalize({ ...ctx.settings, autochatPersona: value });
     if (ctx.settings.autochatPersona === before && value.trim() !== before) return false;   // empty, too long or with control characters: refused
+    syncAutochat();
   }
   else if ((key === 'whatsapp' || key === 'calendar' || key === 'research' || key === 'home' || key === 'browser') && typeof value === 'boolean') {
     ctx.settings[key] = value;

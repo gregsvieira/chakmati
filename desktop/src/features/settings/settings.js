@@ -41,11 +41,13 @@ const DEFAULTS = Object.freeze({
   cloudModel: '',
   cloudBaseUrl: '',       // 'openai_compatible' only: the address of the server (not a secret; the key is)
   autochat: false,        // the Chakmati chats on its own, in the person's name, with the contacts ticked in Ajustes (needs WhatsApp); the engine reads it at start
-  autochatPersona: 'curto, informal e simpático, como numa conversa entre amigos',   // how it writes: given to each contact when it is ticked
+  autochatPersona: 'tudo minúsculo, curto, sem pontuação, informal e simpático, como numa conversa entre amigos. pergunte como foi o dia da pessoa, o que ela está fazendo de bom e o que fez hoje, uma pergunta por vez. vá aprofundando com curiosidade de verdade, perguntando por que ela gostou de fazer aquilo, até descobrir algo mais profundo sobre ela. quando descobrir, reconheça isso como algo único e raro de se encontrar nas pessoas, mas só se for verdade no que ela contou, sem exagerar nem inventar elogio',   // how it writes: given to each contact when it is ticked
   autochatInitiate: false,   // also starts conversations (not only answers); given to each contact when it is ticked
   localModel: true,       // false = only the paid AI (no local model behind it when its limit is over)
   chatModel: 'qwen3.5:latest', // the Ollama model the engine chats with (the setup wizard picks the one that fits this computer)
 });
+
+const OLD_PERSONA = 'curto, informal e simpático, como numa conversa entre amigos';
 
 function normalize(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
@@ -77,6 +79,7 @@ function normalize(raw) {
   if (typeof r.autochat === 'boolean') s.autochat = r.autochat;
   if (typeof r.autochatInitiate === 'boolean') s.autochatInitiate = r.autochatInitiate;
   if (typeof r.autochatPersona === 'string' && r.autochatPersona.trim() && r.autochatPersona.length <= 1500 && !/[\x00-\x08\x0b-\x1f\x7f]/.test(r.autochatPersona)) s.autochatPersona = r.autochatPersona.trim();
+  if (s.autochatPersona === OLD_PERSONA) s.autochatPersona = DEFAULTS.autochatPersona;   // the first default, saved by an earlier version, moves to the current one
   if (s.cloudProvider !== 'openai_compatible') s.cloudBaseUrl = '';
   if (!s.cloudProvider || !s.cloudModel || (s.cloudProvider === 'openai_compatible' && !s.cloudBaseUrl)) { s.cloudProvider = ''; s.cloudModel = ''; s.cloudBaseUrl = ''; s.localModel = true; }   // half a connection is no connection
   if (typeof r.chatModel === 'string' && /^[a-z0-9][a-z0-9._:-]{0,63}$/i.test(r.chatModel)) s.chatModel = r.chatModel;

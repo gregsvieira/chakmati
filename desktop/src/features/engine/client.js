@@ -107,6 +107,14 @@ class EngineClient {
     return (await this._request('/autochat/contacts', { method: 'POST', headers: json, body: JSON.stringify({ chat_id: chatId, name, persona, initiate: !!initiate }) })).json();
   }
 
+  // The style and the choice of starting conversations of every contact on the list follow Ajustes, also for the ones ticked before the change.
+  async autochatSync({ persona, initiate }) {
+    const { contacts } = await this.autochatList();
+    const json = { ...UI, 'content-type': 'application/json' };
+    for (const c of contacts) await this._request(`/autochat/contacts/${c.id}`, { method: 'PATCH', headers: json, body: JSON.stringify({ persona, initiate: !!initiate }) });
+    return { ok: true, count: contacts.length };
+  }
+
   // Writes to a ticked contact right now (no quiet hours, no waiting). -> { ok, outcome }
   async autochatStart(chatId) {
     if (!CHAT_ID.test(chatId) || chatId.endsWith('@g.us')) throw new Error('invalid chat id');

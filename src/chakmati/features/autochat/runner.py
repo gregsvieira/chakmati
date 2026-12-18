@@ -12,6 +12,7 @@ Trust boundaries:
 
 import asyncio
 import logging
+import random
 import re
 import time
 from collections.abc import Callable, Sequence
@@ -100,18 +101,44 @@ def _less_laughter(text: str, history: Sequence) -> str:
     return out or text
 
 
+# Keys next to each other on the keyboard: the typo a person makes with a quick thumb is one of these, never a random letter.
+_NEIGHBOURS = {
+    "q": "wa", "w": "qes", "e": "wrd", "r": "etf", "t": "ryg", "y": "tuh", "u": "yij", "i": "uok", "o": "ipl", "p": "ol",
+    "a": "qsz", "s": "awdx", "d": "sefc", "f": "drgv", "g": "fthb", "h": "gyjn", "j": "hukm", "k": "jilm", "l": "kop",
+    "z": "asx", "x": "zsc", "c": "xdv", "v": "cfb", "b": "vgn", "n": "bhm", "m": "njk",
+}
+TYPO_CHANCE = 0.12   # about one message in eight
+_PUNCT = re.compile(r"[.,;:!…]+")
+
+
+def _casual(text: str, rng: random.Random) -> str:
+    """The way a friend types: all lowercase, no punctuation (a question mark stays, or a question would read as a statement), and sometimes a slip of a
+    neighbouring key. Done here because a small model forgets it, and a typo made on purpose has to be a real one."""
+    out = re.sub(r"[ \t]{2,}", " ", _PUNCT.sub("", text.lower())).strip()
+    if rng.random() < TYPO_CHANCE:
+        words = [(m.start(), m.group()) for m in re.finditer(r"[a-zà-ú]{4,}", out)]
+        if words:
+            start, word = rng.choice(words)
+            i = rng.randrange(1, len(word))   # never the first letter
+            options = _NEIGHBOURS.get(word[i])
+            if options:
+                out = out[:start + i] + rng.choice(options) + out[start + i + 1:]
+    return out or text
+
+
 def _is_skip(text: str) -> bool:
     return text.strip().upper().startswith(SKIP)
 
 
 class AutoChatRunner:
-    def __init__(self, store: AutoChatStore, whatsapp, llm, notices=None, now: Callable[[], float] = time.time, sleep=asyncio.sleep):
+    def __init__(self, store: AutoChatStore, whatsapp, llm, notices=None, now: Callable[[], float] = time.time, sleep=asyncio.sleep, rng: random.Random | None = None):
         self._store = store
         self._whatsapp = whatsapp   # a WhatsAppService (duck-typed: this feature does not import the whatsapp one): messages() and send_automated()
         self._llm = llm
         self._notices = notices
         self._now = now
         self._sleep = sleep
+        self._rng = rng or random.Random()
         self._lock = asyncio.Lock()   # a message arriving and the clock ticking never run over each other
 
     # ---- what it may do right now
@@ -150,7 +177,7 @@ class AutoChatRunner:
         transcript = self._transcript(entry, messages)
         if opener:
             topic = c.topics[self._store.sent_since(entry.id, 0) % len(c.topics)] if c.topics else ""
-            ask = "Puxe um assunto novo, leve, que combine com o jeito dele" + (f" (tema: {topic})" if topic else "") + ". Se a conversa abaixo mostra um assunto em aberto, retome-o em vez de inventar outro."
+            ask = "Puxe assunto do jeito descrito acima" + (f" (tema: {topic})" if topic else "") + ". Se a conversa abaixo mostra um assunto em aberto, retome-o em vez de começar outro."
         else:
             ask = "Escreva a próxima mensagem do dono, respondendo à última mensagem de " + c.name + "."
         user = (f"Conversa até agora (da mais antiga para a mais nova):\n{transcript}\n\n" if transcript else "Ainda não há conversa.\n\n") + ask
@@ -159,7 +186,7 @@ class AutoChatRunner:
         if _leaks_the_prompt(text, c.persona):   # never send the instructions to a person: better to send nothing
             log.warning("autochat: the model sent the prompt back (%d characters, starts: %r)", len(raw or ""), (raw or "")[:60])
             raise PromptEcho("o modelo devolveu o prompt em vez da mensagem")
-        return text
+        return _casual(text, self._rng) if c.casual and not _is_skip(text) else text
 
     # ---- sending
     def _notice(self, entry: Entry, text: str, masked: str) -> None:

@@ -57,6 +57,19 @@ def router(store: AutoChatStore | None, whatsapp=None, runner=None) -> APIRouter
             raise HTTPException(status_code=409, detail="essa pessoa já está na lista")
         return entry_json(s.add(contact, time.time()), s)
 
+    @router.patch("/autochat/contacts/{entry_id}", dependencies=[Depends(ui_only)])
+    async def change(entry_id: str, body: dict):
+        """Changes the style and the choices of a person already on the list (never who it is: chat_id stays)."""
+        s = need()
+        entry = s.get(entry_id)
+        if entry is None:
+            raise HTTPException(status_code=404)
+        try:
+            contact = parse_contact({**contact_body(entry.contact), **{k: v for k, v in body.items() if k not in ("chat_id", "name")}})
+        except ContactError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        return entry_json(s.update(entry_id, contact), s)
+
     @router.post("/autochat/contacts/{entry_id}/enable", dependencies=[Depends(ui_only)])
     async def enable(entry_id: str):
         if not need().set_enabled(entry_id, True):

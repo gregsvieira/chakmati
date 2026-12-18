@@ -27,6 +27,7 @@ class Contact:
     hours: dict | None = None          # {"from": "09:00", "to": "22:00"}: outside it, it stays quiet (answers wait too)
     daily_cap: int = 20                # messages sent to this person in a day (answers and openers together)
     label: bool = False                # the message starts with "Chakmati (assistente automático):". Off by default: the text goes out as it is
+    casual: bool = True                # all lowercase, no punctuation, and now and then a typo of a neighbouring key (done in code, not asked of the model)
     reply_delay_seconds: int = 4       # a pause before answering, so it does not answer in the same second
 
 
@@ -79,13 +80,14 @@ def parse_contact(raw: dict) -> Contact:
         hours=_hours(raw.get("hours")),
         daily_cap=_int(raw.get("daily_cap"), "daily_cap", 1, 60, 20),
         label=_bool(raw.get("label"), "label", False),
+        casual=_bool(raw.get("casual"), "casual", True),
         reply_delay_seconds=_int(raw.get("reply_delay_seconds"), "reply_delay_seconds", 0, 15, 4),
     )
 
 
 def contact_body(c: Contact) -> dict:
     return {"chat_id": c.chat_id, "name": c.name, "persona": c.persona, "initiate": c.initiate, "initiate_every_minutes": c.initiate_every_minutes,
-            "topics": list(c.topics), "hours": c.hours, "daily_cap": c.daily_cap, "label": c.label, "reply_delay_seconds": c.reply_delay_seconds}
+            "topics": list(c.topics), "hours": c.hours, "daily_cap": c.daily_cap, "label": c.label, "casual": c.casual, "reply_delay_seconds": c.reply_delay_seconds}
 
 
 def in_hours(hours: dict | None, when: datetime) -> bool:

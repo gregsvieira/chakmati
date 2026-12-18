@@ -51,3 +51,17 @@ test('the section is wired: switch, list, ipc and panel state; the list refuses 
   assert.match(read('features', 'panel', 'window.js'), /autochat: ctx\.settings\.autochat/);
   assert.equal(/api[_-]?key/i.test(read('features', 'autochat', 'renderer', 'autochat.js')), false);
 });
+
+test('the new style is the default, the old default moves to it, and a changed style reaches the contacts already ticked', async () => {
+  assert.match(DEFAULTS.autochatPersona, /minúsculo.*sem pontuação.*dia da pessoa.*por que ela gostou.*único e raro.*só se for verdade/s);
+  assert.equal(normalize({ autochatPersona: 'curto, informal e simpático, como numa conversa entre amigos' }).autochatPersona, DEFAULTS.autochatPersona);
+  assert.equal(normalize({ autochatPersona: 'seco e direto' }).autochatPersona, 'seco e direto');
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    calls.push([init.method || 'GET', url.replace('http://127.0.0.1:8765', ''), init.body && JSON.parse(init.body)]);
+    return { ok: true, status: 200, json: async () => (url.endsWith('/autochat') ? { contacts: [{ id: 'a' }, { id: 'b' }] } : { ok: true }) };
+  };
+  await new EngineClient({ fetchImpl }).autochatSync({ persona: 'novo', initiate: true });
+  assert.deepEqual(calls.slice(1), [['PATCH', '/autochat/contacts/a', { persona: 'novo', initiate: true }], ['PATCH', '/autochat/contacts/b', { persona: 'novo', initiate: true }]]);
+  assert.match(read('features', 'settings', 'service.js'), /syncAutochat\(\);/);
+});
