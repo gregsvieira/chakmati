@@ -115,6 +115,15 @@ class EngineClient {
     return { ok: true, count: contacts.length };
   }
 
+  // What the person wants to deal with this contact (the engine steers the conversation toward it). `topics`: up to 5 short texts; [] clears it.
+  async autochatTopics(chatId, topics) {
+    if (!CHAT_ID.test(chatId) || chatId.endsWith('@g.us')) throw new Error('invalid chat id');
+    const found = (await this.autochatList()).contacts.find((c) => c.chat_id === chatId && c.enabled);
+    if (!found) return { ok: false, outcome: 'desligado' };
+    await this._request(`/autochat/contacts/${found.id}`, { method: 'PATCH', headers: { ...UI, 'content-type': 'application/json' }, body: JSON.stringify({ topics }) });
+    return { ok: true };
+  }
+
   // Writes to a ticked contact right now (no quiet hours, no waiting). -> { ok, outcome }
   async autochatStart(chatId) {
     if (!CHAT_ID.test(chatId) || chatId.endsWith('@g.us')) throw new Error('invalid chat id');

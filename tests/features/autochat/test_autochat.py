@@ -85,7 +85,7 @@ def test_a_contact_is_validated_and_a_group_is_never_allowed():
     c = parse_contact({"chat_id": "1@c.us", "name": "Ana", "persona": "x"})
     assert (c.label, c.initiate, c.daily_cap, c.hours) == (False, False, 20, None)   # no quiet hours unless set
     for bad in ({"chat_id": "333@g.us"}, {"chat_id": "status@broadcast"}, {"persona": ""}, {"daily_cap": 0}, {"daily_cap": True}, {"hours": {"from": "9h", "to": "22:00"}},
-                {"initiate_every_minutes": 5}, {"reply_delay_seconds": 99}, {"topics": ["a"] * 11}, {"label": "no"}):
+                {"initiate_every_minutes": 5}, {"reply_delay_seconds": 99}, {"topics": ["a"] * 6}, {"label": "no"}):
         with pytest.raises(ContactError):
             parse_contact({"chat_id": "1@c.us", "name": "Ana", "persona": "x", **bad})
 
@@ -190,7 +190,7 @@ async def test_a_voice_note_is_only_marked_never_read_and_a_long_reply_is_cut():
 async def test_it_starts_a_conversation_only_when_allowed_quiet_for_long_enough_and_never_twice_in_a_row():
     runner, store, wa, llm, clock, _, entry, _ = make([], initiate=True, initiate_every_minutes=60, topics=["futebol", "série"])
     await runner.tick(NOON)
-    assert len(wa.sent) == 1 and "futebol" in llm.calls[0][1]["content"]
+    assert len(wa.sent) == 1 and "futebol" in llm.calls[0][0]["content"] and "quer tratar" in llm.calls[0][1]["content"]
     wa.history = [msg("bora sim", from_me=True, age=10)]   # now the last message is ours: no second one
     clock.t += 7200
     await runner.tick(NOON)
@@ -421,3 +421,30 @@ async def test_typos_are_spaced_out_and_the_model_is_told_not_to_make_any():
     assert typed and all(b - a >= 12 for a, b in zip(typed, typed[1:]))
     system = llm.calls[0][0]["content"]
     assert "sem errar de propósito" in system and "errado" not in system
+
+
+async def test_a_topic_for_one_person_steers_the_answers_and_only_hers():
+    runner, _, wa, llm, *_ = make([msg("oi, tudo bem?", mid="a")], topics=["convidar para o churrasco de sábado", "saber se ela viu o jogo"])
+    await runner.poll()
+    system = llm.calls[0][0]["content"]
+    assert "Assunto(s) que o dono quer tratar com Maria: convidar para o churrasco de sábado; saber se ela viu o jogo" in system
+    runner, _, wa, llm, *_ = make([msg("oi", mid="a")])
+    await runner.poll()
+    assert "quer tratar" not in llm.calls[0][0]["content"]
+
+
+async def test_a_reply_that_repeats_the_topic_instruction_is_not_sent():
+    runner, _, wa, *_ = make([msg("oi", mid="a")], topics=["x"], answer="Assunto(s) que o dono quer tratar com Maria: x")
+    await runner.poll()
+    assert wa.sent == []
+
+
+def test_topics_can_be_changed_by_patch_and_are_limited():
+    store = AutoChatStore(":memory:")
+    entry = store.add(contact(), T0)
+    c = client(store)
+    ok = c.patch(f"/autochat/contacts/{entry.id}", json={"topics": ["churrasco de sábado"]}, headers=UI)
+    assert ok.status_code == 200 and ok.json()["topics"] == ["churrasco de sábado"]
+    assert c.patch(f"/autochat/contacts/{entry.id}", json={"topics": ["x" * 201]}, headers=UI).status_code == 422
+    assert c.patch(f"/autochat/contacts/{entry.id}", json={"topics": ["a"] * 6}, headers=UI).status_code == 422
+    assert c.patch(f"/autochat/contacts/{entry.id}", json={"topics": []}, headers=UI).json()["topics"] == []

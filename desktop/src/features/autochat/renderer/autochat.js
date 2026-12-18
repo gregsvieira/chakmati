@@ -6,6 +6,7 @@
   const { $, api, h, fill } = P;
   let chats = null;          // [{ id, name }] once loaded
   let selected = new Set();  // chat ids ticked
+  let topics = {};           // chat id -> the subject to deal with that person (text)
   let loading = false;
 
   const settings = () => (P.state && P.state.settings) || {};
@@ -21,8 +22,16 @@
       const now = h('button', { type: 'button', class: 'ghost', 'aria-label': 'Falar agora com ' + c.name }, 'Falar agora');
       now.hidden = !box.checked;
       now.addEventListener('click', () => speak(c, now));
-      box.addEventListener('change', () => { now.hidden = !box.checked; });
-      return h('div', { class: 'row' }, h('label', { class: 'switch' }, box, h('span', { class: 'track' }), h('span', { class: 'switch-text' }, c.name)), now);
+      const topic = h('input', { type: 'text', maxlength: 400, autocomplete: 'off', spellcheck: 'false', placeholder: 'Assunto a tratar com ' + c.name + ' (separe vários com ;)', 'aria-label': 'Assunto a tratar com ' + c.name });
+      topic.value = topics[c.id] || '';
+      topic.hidden = !box.checked;
+      topic.addEventListener('change', async () => {
+        topics[c.id] = topic.value;
+        const res = await api.autochatTopics(c.id, topic.value);
+        note(res.error ? res.error : topic.value.trim() ? `Assunto salvo para ${c.name}.` : `Sem assunto específico para ${c.name}.`);
+      });
+      box.addEventListener('change', () => { now.hidden = !box.checked; topic.hidden = !box.checked; });
+      return h('div', { class: 'autochat-contact' }, h('div', { class: 'row' }, h('label', { class: 'switch' }, box, h('span', { class: 'track' }), h('span', { class: 'switch-text' }, c.name)), now), topic);
     }));
     if (chats && !shown.length) note(chats.length ? 'Ninguém com esse nome.' : 'Nenhum contato encontrado no WhatsApp.');
   }
@@ -36,6 +45,7 @@
     if (res.error) { chats = null; fill($('autochat-list')); return note(res.error + ' Toque em “Atualizar lista” para tentar de novo.'); }
     chats = res.chats;
     selected = new Set(res.selected);
+    topics = res.topics || {};
     note(res.engineOff ? 'O motor ainda não ligou a conversa automática. Reinicie o Chakmati e atualize a lista.' : '');
     renderList();
   }
@@ -56,7 +66,7 @@
     if (res.error) { box.checked = !box.checked; return note(res.error); }
     if (box.checked) selected.add(chat.id); else selected.delete(chat.id);
     note('');
-    if (box.checked && settings().autochatInitiate) speak(chat, box.closest('.row').querySelector('button'));   // "Puxar assunto" is on: it writes as soon as the person is ticked
+    if (box.checked && settings().autochatInitiate) speak(chat, box.closest('.autochat-contact').querySelector('button'));   // "Puxar assunto" is on: it writes as soon as the person is ticked
   }
 
   function renderAutochat() {
@@ -70,7 +80,7 @@
     if (document.activeElement !== $('autochat-persona')) $('autochat-persona').value = s.autochatPersona || '';
     $('autochat-initiate').checked = !!s.autochatInitiate;
     if (on && s.whatsapp && chats === null && !loading) load();
-    if (!on) { chats = null; selected = new Set(); }
+    if (!on) { chats = null; selected = new Set(); topics = {}; }
   }
 
   P.inits.push(function () {

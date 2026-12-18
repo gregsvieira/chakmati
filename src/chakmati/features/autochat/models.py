@@ -23,7 +23,7 @@ class Contact:
     persona: str                       # how to write, in the person's own words ("curto, informal, sem ponto final, brinca com futebol")
     initiate: bool = False             # may start a conversation (not only answer)
     initiate_every_minutes: int = 240  # the quiet time before it starts one
-    topics: tuple[str, ...] = ()       # what it may bring up when it starts one
+    topics: tuple[str, ...] = ()       # what the person wants to deal with this one: brought up when it starts a conversation, and steered toward in the answers
     hours: dict | None = None          # {"from": "09:00", "to": "22:00"}: outside it, it stays quiet (answers wait too)
     daily_cap: int = 20                # messages sent to this person in a day (answers and openers together)
     label: bool = False                # the message starts with "Chakmati (assistente automático):". Off by default: the text goes out as it is
@@ -68,15 +68,15 @@ def parse_contact(raw: dict) -> Contact:
     if not isinstance(chat_id, str) or not _PERSON.match(chat_id):
         raise ContactError("chat_id must be a person (…@c.us or …@lid): groups are never on the list")
     topics = raw.get("topics") or []
-    if not isinstance(topics, list) or len(topics) > 10:
-        raise ContactError("topics must be a list of up to 10 short texts")
+    if not isinstance(topics, list) or len(topics) > 5:
+        raise ContactError("topics must be a list of up to 5 short texts")
     return Contact(
         chat_id=chat_id,
         name=_text(raw.get("name"), "name", 1, 80),
         persona=_text(raw.get("persona"), "persona", 1, 1500),
         initiate=_bool(raw.get("initiate"), "initiate", False),
         initiate_every_minutes=_int(raw.get("initiate_every_minutes"), "initiate_every_minutes", 30, 1440, 240),
-        topics=tuple(_text(t, "each topic", 1, 80) for t in topics),
+        topics=tuple(_text(t, "each topic", 1, 200) for t in topics),
         hours=_hours(raw.get("hours")),
         daily_cap=_int(raw.get("daily_cap"), "daily_cap", 1, 60, 20),
         label=_bool(raw.get("label"), "label", False),

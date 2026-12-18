@@ -16,11 +16,16 @@ function register() {
     try {
       const chats = (await ctx.engine.chats(200)).filter((c) => !c.is_group && PERSON.test(c.id)).map((c) => ({ id: c.id, name: String(c.name || c.phone || c.id).slice(0, 80) }));
       let selected = [];
-      try { selected = (await ctx.engine.autochatList()).contacts.filter((c) => c.enabled).map((c) => c.chat_id); } catch (e) {
+      let topics = {};
+      try {
+        const contacts = (await ctx.engine.autochatList()).contacts.filter((c) => c.enabled);
+        selected = contacts.map((c) => c.chat_id);
+        topics = Object.fromEntries(contacts.map((c) => [c.chat_id, (c.topics || []).join('; ')]));
+      } catch (e) {
         if (!(e && e.status === 404) && !(e && e.status === 503)) throw e;   // the engine runs without the feature (switched off, or started by hand): the list is only not ticked
         return { chats, selected, engineOff: true };
       }
-      return { chats, selected };
+      return { chats, selected, topics };
     } catch (e) { return { error: friendlyError(e) }; }
   });
 
@@ -32,6 +37,19 @@ function register() {
     try {
       await ctx.engine.autochatContact(chatId, name.trim().slice(0, 80) || chatId, on === true, { persona: ctx.settings.autochatPersona, initiate: ctx.settings.autochatInitiate });
       return { ok: true };
+    } catch (e) { return { error: friendlyError(e) }; }
+  });
+
+  // The subject to deal with one person: up to 5 short texts separated by ";" (nothing = none).
+  const cleanTopics = (text) => String(text).replace(/[\x00-\x1f\x7f]/g, ' ').split(';').map((t) => t.trim().slice(0, 200)).filter(Boolean).slice(0, 5);
+  ipcMain.handle('panel:autochat-topics', async (_e, chatId, text) => {
+    const why = blocked();
+    if (why) return { error: why };
+    if (typeof chatId !== 'string' || !PERSON.test(chatId) || typeof text !== 'string' || text.length > 1200) return { error: 'Assunto inválido.' };
+    if (!ctx.settings.autochat) return { error: 'Ligue a conversa automática primeiro.' };
+    try {
+      const res = await ctx.engine.autochatTopics(chatId, cleanTopics(text));
+      return res.ok ? { ok: true } : { error: 'Marque o contato primeiro.' };
     } catch (e) { return { error: friendlyError(e) }; }
   });
 

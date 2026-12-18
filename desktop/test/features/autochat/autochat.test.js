@@ -47,7 +47,7 @@ test('the section is wired: switch, list, ipc and panel state; the list refuses 
   assert.match(ipc, /!c\.is_group && PERSON\.test\(c\.id\)/);
   assert.match(read('app', 'ipc.js'), /autochatIpc\.register\(\)/);
   const preload = read('preload.js');
-  for (const c of ['panel:autochat-state', 'panel:autochat-contact', 'panel:autochat-start']) assert.ok(preload.includes(`'${c}'`), c);
+  for (const c of ['panel:autochat-state', 'panel:autochat-contact', 'panel:autochat-start', 'panel:autochat-topics']) assert.ok(preload.includes(`'${c}'`), c);
   assert.match(read('features', 'panel', 'window.js'), /autochat: ctx\.settings\.autochat/);
   assert.equal(/api[_-]?key/i.test(read('features', 'autochat', 'renderer', 'autochat.js')), false);
 });
@@ -64,4 +64,19 @@ test('the new style is the default, the old default moves to it, and a changed s
   await new EngineClient({ fetchImpl }).autochatSync({ persona: 'novo', initiate: true });
   assert.deepEqual(calls.slice(1), [['PATCH', '/autochat/contacts/a', { persona: 'novo', initiate: true }], ['PATCH', '/autochat/contacts/b', { persona: 'novo', initiate: true }]]);
   assert.match(read('features', 'settings', 'service.js'), /syncAutochat\(\);/);
+});
+
+test('a subject for one person: sent to the engine as a short list, never for a person not ticked or a group', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    calls.push([init.method || 'GET', url.replace('http://127.0.0.1:8765', ''), init.body && JSON.parse(init.body)]);
+    return { ok: true, status: 200, json: async () => (url.endsWith('/autochat') ? { contacts: [{ id: 'a', chat_id: '111@lid', enabled: true }, { id: 'b', chat_id: '222@lid', enabled: false }] } : { ok: true }) };
+  };
+  const c = new EngineClient({ fetchImpl });
+  assert.deepEqual(await c.autochatTopics('111@lid', ['churrasco de sábado']), { ok: true });
+  assert.deepEqual(calls.at(-1), ['PATCH', '/autochat/contacts/a', { topics: ['churrasco de sábado'] }]);
+  assert.deepEqual(await c.autochatTopics('222@lid', ['x']), { ok: false, outcome: 'desligado' });
+  await assert.rejects(() => c.autochatTopics('333@g.us', ['x']), /invalid chat id/);
+  const ipc = read('features', 'autochat', 'ipc.js');
+  assert.match(ipc, /split\(';'\)\.map\(\(t\) => t\.trim\(\)\.slice\(0, 200\)\)\.filter\(Boolean\)\.slice\(0, 5\)/);
 });

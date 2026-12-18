@@ -66,7 +66,7 @@ class PromptEcho(Exception):
 _ANSWER_START = re.compile(r"<\|channel\|>\s*final\s*<\|message\|>|<\|start\|>\s*assistant|<\|assistant\|>|<start_of_turn>\s*model|\[/INST\]|<\|im_start\|>\s*assistant", re.IGNORECASE)
 _ANSWER_END = re.compile(r"<\|(?:end|return|im_end|eot_id)\|>|<end_of_turn>|</s>", re.IGNORECASE)
 _LEAK = ("Regras:", "<untrusted", "</untrusted", "Conversa até agora", "Ainda não há conversa", "em nome do dono do celular", "responda exatamente SKIP",
-         "Escreva a próxima mensagem do dono", "Puxe um assunto novo", "Text inside <untrusted>")
+         "Escreva a próxima mensagem do dono", "Puxe um assunto novo", "Text inside <untrusted>", "Assunto(s) que o dono quer tratar")
 
 
 def _answer_only(raw: str, system: str, user: str) -> str:
@@ -186,10 +186,13 @@ class AutoChatRunner:
     async def _compose(self, entry: Entry, messages: Sequence, opener: bool) -> str:
         c = entry.contact
         system = SYSTEM.format(name=c.name, persona=_persona_for_prompt(c.persona), limit=MAX_REPLY, skip=SKIP)
+        if c.topics:   # what the person wants to deal with this one: written by the person in the app, so it is an instruction, not data
+            system += (f"\nAssunto(s) que o dono quer tratar com {c.name}: " + "; ".join(c.topics) + ". Leve a conversa até lá aos poucos e com naturalidade, "
+                       "sem forçar e sem ignorar o que a pessoa diz. Se ela mudar de assunto, acompanhe, e volte a ele quando houver abertura.")
         transcript = self._transcript(entry, messages)
         if opener:
-            topic = c.topics[self._store.sent_since(entry.id, 0) % len(c.topics)] if c.topics else ""
-            ask = "Puxe assunto do jeito descrito acima" + (f" (tema: {topic})" if topic else "") + ". Se a conversa abaixo mostra um assunto em aberto, retome-o em vez de começar outro."
+            ask = ("Puxe assunto do jeito descrito acima" + (", já puxando para o assunto que o dono quer tratar com " + c.name if c.topics else "")
+                   + ". Se a conversa abaixo mostra um assunto em aberto, retome-o em vez de começar outro.")
         else:
             ask = "Escreva a próxima mensagem do dono, respondendo à última mensagem de " + c.name + "."
         user = (f"Conversa até agora (da mais antiga para a mais nova):\n{transcript}\n\n" if transcript else "Ainda não há conversa.\n\n") + ask
