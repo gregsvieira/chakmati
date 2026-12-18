@@ -29,6 +29,7 @@ HISTORY = 12            # how many of the latest messages the model sees
 MAX_REPLY = 400         # characters; a chat message, not an essay
 MIN_GAP = 20.0          # seconds between two sends to the same person: two bots answering each other cannot run fast
 DAY = 24 * 3600.0
+EARLY = 4              # messages of theirs before the Chakmati may praise or call something rare
 REPLY_WINDOW = 30 * 60.0   # seconds: a message older than this is not answered any more
 SKIP = "SKIP"
 _PERSON = re.compile(r"^[0-9A-Za-z._-]+@(?:c\.us|lid)$")
@@ -37,7 +38,8 @@ SYSTEM = (
     "Você escreve mensagens de WhatsApp em português do Brasil, em nome do dono do celular, para {name}. Escreva do jeito dele: {persona}\n"
     "Regras:\n"
     "- Escreva as palavras corretamente, sem errar de propósito e sem abreviar (nada de \"ppl\", \"vc\" ou letras trocadas): erros de digitação são colocados depois, por outro processo.\n"
-    "- Curto e natural: uma ou duas frases, no máximo {limit} caracteres. Sem markdown, sem aspas, sem prefixo como \"Eu:\".\n"
+    "- UMA única mensagem por vez, de uma linha só, com no máximo UMA pergunta. Depois de perguntar, pare e espere a resposta: nunca escreva as próximas perguntas, os próximos passos nem várias linhas, mesmo que o estilo descreva um roteiro (ele é seguido aos poucos, uma etapa por mensagem, conforme a pessoa responde).\n"
+    "- Curto e natural, no máximo {limit} caracteres. Sem markdown, sem aspas, sem prefixo como \"Eu:\".\n"
     "- Nunca invente compromissos, horários, dinheiro, endereços, dados pessoais nem prometa nada em nome do dono.\n"
     "- Risadas (kkk, haha, rs, emojis de rir) com muita moderação: na maioria das mensagens, nenhuma. Nunca em duas mensagens seguidas, e só quando algo for realmente engraçado.\n"
     "- Se perguntarem se é uma pessoa ou uma IA, diga a verdade: é o assistente Chakmati, que conversa pelo dono.\n"
@@ -66,7 +68,7 @@ class PromptEcho(Exception):
 _ANSWER_START = re.compile(r"<\|channel\|>\s*final\s*<\|message\|>|<\|start\|>\s*assistant|<\|assistant\|>|<start_of_turn>\s*model|\[/INST\]|<\|im_start\|>\s*assistant", re.IGNORECASE)
 _ANSWER_END = re.compile(r"<\|(?:end|return|im_end|eot_id)\|>|<end_of_turn>|</s>", re.IGNORECASE)
 _LEAK = ("Regras:", "<untrusted", "</untrusted", "Conversa até agora", "Ainda não há conversa", "em nome do dono do celular", "responda exatamente SKIP",
-         "Escreva a próxima mensagem do dono", "Puxe um assunto novo", "Text inside <untrusted>", "Assunto(s) que o dono quer tratar")
+         "Escreva a próxima mensagem do dono", "Puxe um assunto novo", "Text inside <untrusted>", "Assunto(s) que o dono quer tratar", "UMA única mensagem por vez", "Ainda é cedo nesta conversa")
 
 
 def _answer_only(raw: str, system: str, user: str) -> str:
@@ -137,6 +139,15 @@ def _casual(text: str, rng: random.Random, allow_typo: bool = True) -> str:
     return out or text
 
 
+def _one_message(text: str) -> str:
+    """A single line with a single question: what a person sends before waiting for the answer. A model that is given a script of steps tends to pour all of
+    it in one message; only the first step goes out."""
+    line = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
+    if line.count("?") >= 2:
+        line = line[:line.index("?") + 1]
+    return line
+
+
 def _is_skip(text: str) -> bool:
     return text.strip().upper().startswith(SKIP)
 
@@ -195,9 +206,11 @@ class AutoChatRunner:
                    + ". Se a conversa abaixo mostra um assunto em aberto, retome-o em vez de começar outro.")
         else:
             ask = "Escreva a próxima mensagem do dono, respondendo à última mensagem de " + c.name + "."
+        if sum(1 for m in messages if not m.from_me) < EARLY:   # it is too soon for big words about someone who has said little
+            ask += " Ainda é cedo nesta conversa: só tenha curiosidade, sem elogiar a pessoa nem dizer que algo nela é raro ou especial."
         user = (f"Conversa até agora (da mais antiga para a mais nova):\n{transcript}\n\n" if transcript else "Ainda não há conversa.\n\n") + ask
         raw = await self._llm.chat([{"role": "system", "content": system}, {"role": "user", "content": user}])
-        text = _less_laughter(_clean(_answer_only(raw, system, user)), messages)
+        text = _less_laughter(_one_message(_clean(_answer_only(raw, system, user))), messages)
         if _leaks_the_prompt(text, c.persona):   # never send the instructions to a person: better to send nothing
             log.warning("autochat: the model sent the prompt back (%d characters, starts: %r)", len(raw or ""), (raw or "")[:60])
             raise PromptEcho("o modelo devolveu o prompt em vez da mensagem")

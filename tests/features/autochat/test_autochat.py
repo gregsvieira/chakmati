@@ -448,3 +448,28 @@ def test_topics_can_be_changed_by_patch_and_are_limited():
     assert c.patch(f"/autochat/contacts/{entry.id}", json={"topics": ["x" * 201]}, headers=UI).status_code == 422
     assert c.patch(f"/autochat/contacts/{entry.id}", json={"topics": ["a"] * 6}, headers=UI).status_code == 422
     assert c.patch(f"/autochat/contacts/{entry.id}", json={"topics": []}, headers=UI).json()["topics"] == []
+
+
+# ---- one natural message at a time
+async def test_a_script_poured_in_one_message_goes_out_as_its_first_step_only():
+    script = "e como foi seu dia\no que você fez de bom?\npor que curtiu isso?\né algo raro mas reconheço"
+    runner, _, wa, llm, *_ = make([], answer=script)
+    entry_id = runner._store.list()[0].id
+    assert await runner.start_now(entry_id) == "ok"
+    assert [m["text"] for m in wa.sent] == [PREFIX + "e como foi seu dia"]
+    runner, _, wa, *_ = make([msg("oi", mid="a")], answer="legal? e você, o que fez hoje? e por quê?")
+    await runner.poll()
+    assert wa.sent[0]["text"] == PREFIX + "legal?"   # one question
+
+
+async def test_early_in_the_conversation_the_model_is_told_not_to_praise_and_later_it_may():
+    runner, _, wa, llm, *_ = make([msg("oi", mid="a")])
+    await runner.poll()
+    assert "Ainda é cedo" in llm.calls[0][1]["content"] and "UMA única mensagem" in llm.calls[0][0]["content"]
+    history = [msg(f"conto {i}", mid=f"t{i}", age=100 - i * 10) for i in range(5)]
+    runner, _, wa, llm, *_ = make(history)
+    await runner.poll()
+    assert "Ainda é cedo" not in llm.calls[0][1]["content"]
+    runner, _, wa, *_ = make([msg("oi", mid="a")], answer="Ainda é cedo nesta conversa: só tenha curiosidade")
+    await runner.poll()
+    assert wa.sent == []   # the instruction itself is never sent
