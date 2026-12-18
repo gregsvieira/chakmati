@@ -208,6 +208,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         calendar=calendar,
         whatsapp=whatsapp,
         autochat=autochat_store,
+        autochat_runner=autochat_runner,
     )
 
 

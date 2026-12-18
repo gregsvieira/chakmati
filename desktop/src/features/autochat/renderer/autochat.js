@@ -18,7 +18,11 @@
       const box = h('input', { type: 'checkbox', 'data-id': c.id });
       box.checked = selected.has(c.id);
       box.addEventListener('change', () => toggle(c, box));
-      return h('label', { class: 'switch' }, box, h('span', { class: 'track' }), h('span', { class: 'switch-text' }, c.name));
+      const now = h('button', { type: 'button', class: 'ghost', 'aria-label': 'Falar agora com ' + c.name }, 'Falar agora');
+      now.hidden = !box.checked;
+      now.addEventListener('click', () => speak(c, now));
+      box.addEventListener('change', () => { now.hidden = !box.checked; });
+      return h('div', { class: 'row' }, h('label', { class: 'switch' }, box, h('span', { class: 'track' }), h('span', { class: 'switch-text' }, c.name)), now);
     }));
     if (chats && !shown.length) note(chats.length ? 'Ninguém com esse nome.' : 'Nenhum contato encontrado no WhatsApp.');
   }
@@ -36,6 +40,15 @@
     renderList();
   }
 
+  // The Chakmati writes to this person at once (no quiet hours, no waiting for the conversation to go quiet).
+  async function speak(chat, button) {
+    button.disabled = true;
+    note(`Escrevendo para ${chat.name}…`);
+    const res = await api.autochatStart(chat.id);
+    button.disabled = false;
+    note(res.error ? res.error : `Mensagem enviada para ${chat.name}.`);
+  }
+
   async function toggle(chat, box) {
     box.disabled = true;
     const res = await api.autochatContact(chat.id, chat.name, box.checked);
@@ -43,6 +56,7 @@
     if (res.error) { box.checked = !box.checked; return note(res.error); }
     if (box.checked) selected.add(chat.id); else selected.delete(chat.id);
     note('');
+    if (box.checked && settings().autochatInitiate) speak(chat, box.closest('.row').querySelector('button'));   // "Puxar assunto" is on: it writes as soon as the person is ticked
   }
 
   function renderAutochat() {

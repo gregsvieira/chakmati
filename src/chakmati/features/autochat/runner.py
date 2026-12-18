@@ -67,13 +67,13 @@ class AutoChatRunner:
         self._lock = asyncio.Lock()   # a message arriving and the clock ticking never run over each other
 
     # ---- what it may do right now
-    def _blocked(self, entry: Entry, when: datetime) -> str | None:
+    def _blocked(self, entry: Entry, when: datetime, check_hours: bool = True) -> str | None:
         c, now = entry.contact, self._now()
         if self._store.paused:
             return "pausado"
         if not entry.enabled:
             return "desligado"
-        if not in_hours(c.hours, when):
+        if check_hours and not in_hours(c.hours, when):
             return "fora do horário"
         if self._store.sent_since(entry.id, now - DAY) >= c.daily_cap:
             return "limite do dia"
@@ -113,7 +113,7 @@ class AutoChatRunner:
         if self._notices is not None:
             self._notices.add("automation", text, masked, f"autochat:{entry.id}:{int(self._now())}")
 
-    async def _send(self, entry: Entry, kind: str, text: str, delay: bool) -> None:
+    async def _send(self, entry: Entry, kind: str, text: str, delay: bool) -> str:
         c = entry.contact
         if delay and c.reply_delay_seconds:
             await self._sleep(c.reply_delay_seconds)
@@ -124,22 +124,41 @@ class AutoChatRunner:
             log.warning("autochat: could not send to %s: %s", c.name, exc)
             self._store.record(entry.id, kind, f"falhou: {exc}"[:200], self._now())
             self._notice(entry, f"A conversa automática com {c.name} falhou: {exc}", "Uma conversa automática falhou.")
-            return
+            return "falhou"
         self._store.record(entry.id, kind, "ok", self._now())
         what = "puxei assunto com" if kind == "start" else "respondi a"
         self._notice(entry, f"Conversa automática: {what} {c.name}.", "O Chakmati conversou com um contato.")
+        return "ok"
 
-    async def _attempt(self, entry: Entry, kind: str, messages: Sequence) -> None:
+    async def _attempt(self, entry: Entry, kind: str, messages: Sequence) -> str:
+        """-> "ok" | "pulou" (the model had nothing to say) | "falhou"."""
         try:
             text = await self._compose(entry, messages, opener=kind == "start")
         except Exception as exc:   # the model is down, or the limit is over: nothing is sent, and the clock is told it tried
             log.warning("autochat: the model failed for %s: %s", entry.contact.name, exc)
             self._store.record(entry.id, kind, f"falhou: modelo ({type(exc).__name__})", self._now())
-            return
+            return "falhou"
         if not text or _is_skip(text):
             self._store.record(entry.id, kind, "pulou", self._now())
-            return
-        await self._send(entry, kind, text, delay=kind == "reply")
+            return "pulou"
+        return await self._send(entry, kind, text, delay=kind == "reply")
+
+    async def start_now(self, entry_id: str) -> str:
+        """The person asked, in the app, for the Chakmati to write to this one right now: no quiet hours and no waiting time, but the pause, the daily
+        cap and the gap between sends still hold. -> "ok", or why it did not (pausado, desligado, limite do dia, muito rápido, pulou, falhou)."""
+        async with self._lock:
+            entry = self._store.get(entry_id)
+            if entry is None:
+                return "não encontrado"
+            blocked = self._blocked(entry, datetime.fromtimestamp(self._now()), check_hours=False)
+            if blocked:
+                return blocked
+            try:
+                messages = await self._history(entry)
+            except Exception as exc:
+                log.warning("autochat: could not read %s: %s", entry.contact.name, exc)
+                return "falhou"
+            return await self._attempt(entry, "start", messages)
 
     # ---- a message arrived
     async def on_whatsapp_messages(self, fresh: Sequence[tuple]) -> None:

@@ -31,6 +31,7 @@ test('ticking a contact adds it with the style, turns an existing one on or off,
   assert.equal(calls.at(-1)[1], '/autochat/contacts/abc/disable');
   await c.autochatContact('222@lid', 'João', true, { persona: 'curto', initiate: true });
   assert.deepEqual(calls.at(-1), ['POST', '/autochat/contacts', { chat_id: '222@lid', name: 'João', persona: 'curto', initiate: true }]);
+  assert.deepEqual(await c.autochatStart('222@lid'), { ok: false, outcome: 'desligado' });   // not ticked: nothing is sent
   const before = calls.length;
   await c.autochatContact('333@lid', 'Ninguém', false);   // never added, nothing to turn off
   assert.equal(calls.length, before + 1);
@@ -46,7 +47,7 @@ test('the section is wired: switch, list, ipc and panel state; the list refuses 
   assert.match(ipc, /!c\.is_group && PERSON\.test\(c\.id\)/);
   assert.match(read('app', 'ipc.js'), /autochatIpc\.register\(\)/);
   const preload = read('preload.js');
-  for (const c of ['panel:autochat-state', 'panel:autochat-contact']) assert.ok(preload.includes(`'${c}'`), c);
+  for (const c of ['panel:autochat-state', 'panel:autochat-contact', 'panel:autochat-start']) assert.ok(preload.includes(`'${c}'`), c);
   assert.match(read('features', 'panel', 'window.js'), /autochat: ctx\.settings\.autochat/);
   assert.equal(/api[_-]?key/i.test(read('features', 'autochat', 'renderer', 'autochat.js')), false);
 });

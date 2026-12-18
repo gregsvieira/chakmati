@@ -52,9 +52,9 @@ def _bool(raw, field: str, default: bool) -> bool:
     return raw
 
 
-def _hours(raw) -> dict:
+def _hours(raw) -> dict | None:
     if raw is None:
-        return {"from": "09:00", "to": "22:00"}
+        return None   # no quiet hours unless the person sets some
     if not isinstance(raw, dict) or not _CLOCK.match(str(raw.get("from", ""))) or not _CLOCK.match(str(raw.get("to", ""))):
         raise ContactError('hours must look like {"from": "09:00", "to": "22:00"}')
     return {"from": raw["from"], "to": raw["to"]}

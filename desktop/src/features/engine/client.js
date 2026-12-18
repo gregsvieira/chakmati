@@ -107,6 +107,14 @@ class EngineClient {
     return (await this._request('/autochat/contacts', { method: 'POST', headers: json, body: JSON.stringify({ chat_id: chatId, name, persona, initiate: !!initiate }) })).json();
   }
 
+  // Writes to a ticked contact right now (no quiet hours, no waiting). -> { ok, outcome }
+  async autochatStart(chatId) {
+    if (!CHAT_ID.test(chatId) || chatId.endsWith('@g.us')) throw new Error('invalid chat id');
+    const found = (await this.autochatList()).contacts.find((c) => c.chat_id === chatId && c.enabled);
+    if (!found) return { ok: false, outcome: 'desligado' };
+    return (await this._request(`/autochat/contacts/${found.id}/start`, { method: 'POST', headers: UI })).json();
+  }
+
   async messages(chatId, last = 40) {
     if (!CHAT_ID.test(chatId)) throw new Error('invalid chat id');
     const n = Math.max(1, Math.min(Number(last) || 40, 200));

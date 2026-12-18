@@ -48,6 +48,7 @@ def create_app(
     inputs: InputBroker | None = None,
     home_link=None,
     autochat: AutoChatStore | None = None,
+    autochat_runner=None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -96,7 +97,7 @@ def create_app(
     app.include_router(automations_api.router(automations, stt, engine.expect_answer))
     app.include_router(computer_api.router(computer))
     if autochat is not None:
-        app.include_router(autochat_api.router(autochat, whatsapp))
+        app.include_router(autochat_api.router(autochat, whatsapp, autochat_runner))
     if home_link is not None:
         app.include_router(home_link.router())
     app.include_router(overview.router(engine, notices, calendar, whatsapp, automations, home, computer, home_link))

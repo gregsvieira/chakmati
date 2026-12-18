@@ -21,7 +21,7 @@ def entry_json(e, store: AutoChatStore) -> dict:
     return {"id": e.id, "enabled": e.enabled, **contact_body(e.contact), "last_sent_at": store.last_sent(e.id)}
 
 
-def router(store: AutoChatStore | None, whatsapp=None) -> APIRouter:
+def router(store: AutoChatStore | None, whatsapp=None, runner=None) -> APIRouter:
     router = APIRouter()
 
     def need() -> AutoChatStore:
@@ -81,6 +81,14 @@ def router(store: AutoChatStore | None, whatsapp=None) -> APIRouter:
         if s.get(entry_id) is None:
             raise HTTPException(status_code=404)
         return s.recent(entry_id)
+
+    @router.post("/autochat/contacts/{entry_id}/start", dependencies=[Depends(ui_only)])
+    async def start(entry_id: str):
+        """Write to this person right now (no quiet hours, no waiting time)."""
+        if need().get(entry_id) is None or runner is None:
+            raise HTTPException(status_code=404)
+        outcome = await runner.start_now(entry_id)
+        return {"ok": outcome == "ok", "outcome": outcome}
 
     @router.post("/autochat/pause", dependencies=[Depends(ui_only)])
     async def pause():

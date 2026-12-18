@@ -80,7 +80,7 @@ def make(history=(), answer="bora sim", **over):
 # ---- the list entry
 def test_a_contact_is_validated_and_a_group_is_never_allowed():
     c = parse_contact({"chat_id": "1@c.us", "name": "Ana", "persona": "x"})
-    assert (c.disclose, c.initiate, c.daily_cap, c.hours) == (True, False, 20, {"from": "09:00", "to": "22:00"})
+    assert (c.disclose, c.initiate, c.daily_cap, c.hours) == (True, False, 20, None)   # no quiet hours unless set
     for bad in ({"chat_id": "333@g.us"}, {"chat_id": "status@broadcast"}, {"persona": ""}, {"daily_cap": 0}, {"daily_cap": True}, {"hours": {"from": "9h", "to": "22:00"}},
                 {"initiate_every_minutes": 5}, {"reply_delay_seconds": 99}, {"topics": ["a"] * 11}, {"disclose": "no"}):
         with pytest.raises(ContactError):
@@ -238,3 +238,31 @@ def test_the_api_adds_by_name_lists_pauses_and_removes_and_writes_need_the_ui():
     assert c.get(f"/autochat/contacts/{entry_id}/log").json() == []
     assert c.delete(f"/autochat/contacts/{entry_id}", headers=UI).status_code == 200 and c.get("/autochat").json()["contacts"] == []
     assert client(None).get("/autochat").status_code == 503
+
+
+async def test_start_now_ignores_hours_and_the_waiting_time_but_not_the_pause_or_the_cap():
+    runner, store, wa, llm, clock, _, entry, _ = make([], hours={"from": "03:00", "to": "03:01"}, initiate=True, daily_cap=1)
+    assert await runner.start_now(entry.id) == "ok" and len(wa.sent) == 1 and wa.sent[0]["text"].startswith(PREFIX)   # created 10 000 s ago, hours closed: still sends
+    clock.t += 60
+    assert await runner.start_now(entry.id) == "limite do dia"
+    store.set_paused(True)
+    runner2, store2, wa2, _, _, _, entry2, _ = make([])
+    store2.set_paused(True)
+    assert await runner2.start_now(entry2.id) == "pausado" and wa2.sent == []
+    assert await runner2.start_now("nope") == "não encontrado"
+
+
+def test_the_api_starts_a_conversation_on_demand_from_the_ui_only():
+    store = AutoChatStore(":memory:")
+    entry = store.add(contact(), T0)
+
+    class Runner:
+        async def start_now(self, entry_id):
+            return "ok"
+
+    app = FastAPI()
+    app.include_router(autochat_api.router(store, None, Runner()))
+    c = TestClient(app)
+    assert c.post(f"/autochat/contacts/{entry.id}/start").status_code == 403
+    assert c.post(f"/autochat/contacts/{entry.id}/start", headers=UI).json() == {"ok": True, "outcome": "ok"}
+    assert c.post("/autochat/contacts/nope/start", headers=UI).status_code == 404

@@ -34,6 +34,20 @@ function register() {
       return { ok: true };
     } catch (e) { return { error: friendlyError(e) }; }
   });
+
+  // "Falar agora": the Chakmati writes to this one at once, without waiting for any hour or quiet time.
+  const WHY = { pausado: 'A conversa automática está pausada.', desligado: 'Marque o contato primeiro.', 'limite do dia': 'O limite de mensagens de hoje para esta pessoa acabou.',
+    'muito rápido': 'Espere alguns segundos entre uma mensagem e outra.', pulou: 'O Chakmati achou que não havia o que dizer. Tente de novo.', falhou: 'Não consegui enviar agora. Veja os avisos recentes.' };
+  ipcMain.handle('panel:autochat-start', async (_e, chatId) => {
+    const why = blocked();
+    if (why) return { error: why };
+    if (typeof chatId !== 'string' || !PERSON.test(chatId)) return { error: 'Contato inválido.' };
+    if (!ctx.settings.autochat) return { error: 'Ligue a conversa automática primeiro.' };
+    try {
+      const res = await ctx.engine.autochatStart(chatId);
+      return res.ok ? { ok: true } : { error: WHY[res.outcome] || 'Não consegui enviar agora.' };
+    } catch (e) { return { error: friendlyError(e) }; }
+  });
 }
 
 Object.assign(module.exports, { register });
