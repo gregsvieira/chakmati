@@ -380,3 +380,44 @@ def test_the_api_changes_the_style_of_a_listed_person_but_never_who_it_is():
     assert done.json()["chat_id"] == "111@lid" and done.json()["name"] == "Maria"
     assert c.patch(f"/autochat/contacts/{entry.id}", json={"persona": ""}, headers=UI).status_code == 422
     assert c.patch("/autochat/contacts/nope", json={}, headers=UI).status_code == 404
+
+
+# ---- fewer, nicer typos
+def test_the_typo_order_is_taken_out_of_the_style_the_model_sees():
+    from chakmati.features.autochat.runner import _persona_for_prompt
+
+    mine = ("tudo minusculo. curto, sem pontuações, informal e simpatico, como numa conversa entre amigos. com uma frequencia espaçada digite errado como se tivesse "
+            "digitado errado no teclado letras perto uma da outra. pergunte como foi o dia da pessoa.")
+    out = _persona_for_prompt(mine)
+    assert "errado" not in out and "teclado" not in out and "pergunte como foi o dia da pessoa" in out and "tudo minusculo" in out
+    assert _persona_for_prompt("seco e direto") == "seco e direto"
+    assert _persona_for_prompt("digite errado") == "digite errado"   # nothing else to say: kept as it was
+
+
+def test_a_typo_never_touches_short_words_accents_or_the_first_letters():
+    import random
+
+    from chakmati.features.autochat.runner import _casual
+
+    always = random.Random(3)
+    always.random = lambda: 0.0
+    for _ in range(200):
+        assert _casual("isso você pra mim", always) == "isso você pra mim"   # nothing long enough in plain letters
+        typed = _casual("conversa interessante", always)
+        assert typed[:2] in ("co", "in") or typed.split()[0][:2] == "co"
+        assert typed.split()[0][:2] == "co" and typed.split()[1][:2] == "in"
+
+
+async def test_typos_are_spaced_out_and_the_model_is_told_not_to_make_any():
+    runner, _, wa, llm, clock, *_ = make([msg("oi", mid="m0")], answer="conversa interessante", reply_delay_seconds=0)
+    runner._rng.random = lambda: 0.0   # a typo whenever it is allowed
+    sent = []
+    for i in range(14):
+        wa.history = [msg("oi", mid=f"m{i}")]
+        clock.t += 60
+        await runner.poll()
+    sent = [m["text"] for m in wa.sent]
+    typed = [i for i, t in enumerate(sent) if not t.endswith("conversa interessante")]
+    assert typed and all(b - a >= 12 for a, b in zip(typed, typed[1:]))
+    system = llm.calls[0][0]["content"]
+    assert "sem errar de propósito" in system and "errado" not in system

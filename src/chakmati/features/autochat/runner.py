@@ -36,6 +36,7 @@ _PERSON = re.compile(r"^[0-9A-Za-z._-]+@(?:c\.us|lid)$")
 SYSTEM = (
     "Você escreve mensagens de WhatsApp em português do Brasil, em nome do dono do celular, para {name}. Escreva do jeito dele: {persona}\n"
     "Regras:\n"
+    "- Escreva as palavras corretamente, sem errar de propósito e sem abreviar (nada de \"ppl\", \"vc\" ou letras trocadas): erros de digitação são colocados depois, por outro processo.\n"
     "- Curto e natural: uma ou duas frases, no máximo {limit} caracteres. Sem markdown, sem aspas, sem prefixo como \"Eu:\".\n"
     "- Nunca invente compromissos, horários, dinheiro, endereços, dados pessoais nem prometa nada em nome do dono.\n"
     "- Risadas (kkk, haha, rs, emojis de rir) com muita moderação: na maioria das mensagens, nenhuma. Nunca em duas mensagens seguidas, e só quando algo for realmente engraçado.\n"
@@ -107,19 +108,29 @@ _NEIGHBOURS = {
     "a": "qsz", "s": "awdx", "d": "sefc", "f": "drgv", "g": "fthb", "h": "gyjn", "j": "hukm", "k": "jilm", "l": "kop",
     "z": "asx", "x": "zsc", "c": "xdv", "v": "cfb", "b": "vgn", "n": "bhm", "m": "njk",
 }
-TYPO_CHANCE = 0.12   # about one message in eight
+TYPO_CHANCE = 0.05   # about one message in twenty
+TYPO_SPACING = 12    # and never closer than this many messages to the last one
 _PUNCT = re.compile(r"[.,;:!…]+")
 
 
-def _casual(text: str, rng: random.Random) -> str:
+_TYPO_ORDER = re.compile(r"[^.!?\n]*(?:digit\w*\s+errad\w*|errar?\s+(?:de\s+)?(?:prop[óo]sito|digit\w*)|erro\w*\s+de\s+digita\w*|letras?\s+(?:perto|pr[óo]xim\w*|vizinh\w*))[^.!?\n]*[.!?]?", re.IGNORECASE)
+
+
+def _persona_for_prompt(persona: str) -> str:
+    """The style the model is given, without the sentence that asks it to make typos: the typos are put in afterwards by the code (rarely, and a real slip of a
+    neighbouring key). Asked in words, a model invents ugly ones (\"voçê\", \"ppl\") in every message."""
+    return re.sub(r"\s{2,}", " ", _TYPO_ORDER.sub("", persona)).strip() or persona
+
+
+def _casual(text: str, rng: random.Random, allow_typo: bool = True) -> str:
     """The way a friend types: all lowercase, no punctuation (a question mark stays, or a question would read as a statement), and sometimes a slip of a
     neighbouring key. Done here because a small model forgets it, and a typo made on purpose has to be a real one."""
     out = re.sub(r"[ \t]{2,}", " ", _PUNCT.sub("", text.lower())).strip()
-    if rng.random() < TYPO_CHANCE:
-        words = [(m.start(), m.group()) for m in re.finditer(r"[a-zà-ú]{4,}", out)]
+    if allow_typo and rng.random() < TYPO_CHANCE:
+        words = [(m.start(), m.group()) for m in re.finditer(r"(?<![^\W\d_])[a-z]{5,}(?![^\W\d_])", out)]   # plain letters only, five or more: "isso" must stay "isso"
         if words:
             start, word = rng.choice(words)
-            i = rng.randrange(1, len(word))   # never the first letter
+            i = rng.randrange(2, len(word))   # never the first two letters
             options = _NEIGHBOURS.get(word[i])
             if options:
                 out = out[:start + i] + rng.choice(options) + out[start + i + 1:]
@@ -139,6 +150,7 @@ class AutoChatRunner:
         self._now = now
         self._sleep = sleep
         self._rng = rng or random.Random()
+        self._since_typo: dict[str, int] = {}   # messages since the last slip of a key, per person: they are spaced out
         self._lock = asyncio.Lock()   # a message arriving and the clock ticking never run over each other
 
     # ---- what it may do right now
@@ -173,7 +185,7 @@ class AutoChatRunner:
 
     async def _compose(self, entry: Entry, messages: Sequence, opener: bool) -> str:
         c = entry.contact
-        system = SYSTEM.format(name=c.name, persona=c.persona, limit=MAX_REPLY, skip=SKIP)
+        system = SYSTEM.format(name=c.name, persona=_persona_for_prompt(c.persona), limit=MAX_REPLY, skip=SKIP)
         transcript = self._transcript(entry, messages)
         if opener:
             topic = c.topics[self._store.sent_since(entry.id, 0) % len(c.topics)] if c.topics else ""
@@ -186,7 +198,12 @@ class AutoChatRunner:
         if _leaks_the_prompt(text, c.persona):   # never send the instructions to a person: better to send nothing
             log.warning("autochat: the model sent the prompt back (%d characters, starts: %r)", len(raw or ""), (raw or "")[:60])
             raise PromptEcho("o modelo devolveu o prompt em vez da mensagem")
-        return _casual(text, self._rng) if c.casual and not _is_skip(text) else text
+        if not c.casual or _is_skip(text):
+            return text
+        typed = _casual(text, self._rng, allow_typo=self._since_typo.get(entry.id, TYPO_SPACING) >= TYPO_SPACING)
+        slipped = typed != _casual(text, self._rng, allow_typo=False)
+        self._since_typo[entry.id] = 0 if slipped else self._since_typo.get(entry.id, TYPO_SPACING) + 1
+        return typed
 
     # ---- sending
     def _notice(self, entry: Entry, text: str, masked: str) -> None:
