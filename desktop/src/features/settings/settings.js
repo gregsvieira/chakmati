@@ -40,6 +40,9 @@ const DEFAULTS = Object.freeze({
   cloudProvider: '',      // '' | 'anthropic' | 'openai' | 'openai_compatible': the AI the person connected (its key lives in the system's store, never here); used first
   cloudModel: '',
   cloudBaseUrl: '',       // 'openai_compatible' only: the address of the server (not a secret; the key is)
+  autochat: false,        // the Chakmati chats on its own, in the person's name, with the contacts ticked in Ajustes (needs WhatsApp); the engine reads it at start
+  autochatPersona: 'curto, informal e simpático, como numa conversa entre amigos',   // how it writes: given to each contact when it is ticked
+  autochatInitiate: false,   // also starts conversations (not only answers); given to each contact when it is ticked
   localModel: true,       // false = only the paid AI (no local model behind it when its limit is over)
   chatModel: 'qwen3.5:latest', // the Ollama model the engine chats with (the setup wizard picks the one that fits this computer)
 });
@@ -71,6 +74,9 @@ function normalize(raw) {
   if (typeof r.cloudBaseUrl === 'string' && /^https?:\/\/[^\s?#@]{1,190}$/.test(r.cloudBaseUrl)) s.cloudBaseUrl = r.cloudBaseUrl;
   if (typeof r.cloudModel === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/.test(r.cloudModel)) s.cloudModel = r.cloudModel;
   if (typeof r.localModel === 'boolean') s.localModel = r.localModel;
+  if (typeof r.autochat === 'boolean') s.autochat = r.autochat;
+  if (typeof r.autochatInitiate === 'boolean') s.autochatInitiate = r.autochatInitiate;
+  if (typeof r.autochatPersona === 'string' && r.autochatPersona.trim() && r.autochatPersona.length <= 1500 && !/[\x00-\x08\x0b-\x1f\x7f]/.test(r.autochatPersona)) s.autochatPersona = r.autochatPersona.trim();
   if (s.cloudProvider !== 'openai_compatible') s.cloudBaseUrl = '';
   if (!s.cloudProvider || !s.cloudModel || (s.cloudProvider === 'openai_compatible' && !s.cloudBaseUrl)) { s.cloudProvider = ''; s.cloudModel = ''; s.cloudBaseUrl = ''; s.localModel = true; }   // half a connection is no connection
   if (typeof r.chatModel === 'string' && /^[a-z0-9][a-z0-9._:-]{0,63}$/i.test(r.chatModel)) s.chatModel = r.chatModel;
@@ -106,6 +112,7 @@ function engineEnv(settings, { searxng = false } = {}) {
     CHAKMATI_CLOUD_MODEL: settings.cloudModel,
     CHAKMATI_CLOUD_BASE_URL: settings.cloudBaseUrl,
     CHAKMATI_LOCAL_MODEL: settings.localModel ? '1' : '0',
+    CHAKMATI_AUTOCHAT: settings.autochat && settings.whatsapp ? '1' : '0',
     CHAKMATI_PERSONALITY: settings.personality,
     CHAKMATI_PRONOUNS: settings.pronouns,
     CHAKMATI_RESEARCH_BACKEND: !settings.research ? 'off' : searxng ? 'searxng' : 'ddg',

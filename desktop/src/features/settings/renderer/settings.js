@@ -48,6 +48,7 @@
     $('set-calendar').checked = !!P.state.settings.calendar;
     $('set-research').checked = !!P.state.settings.research;
     $('set-browser').checked = !!P.state.settings.browser;
+    if (P.renderAutochat) P.renderAutochat();   // the automatic-chat section lives in features/autochat/renderer/autochat.js
     if (P.renderCloud) P.renderCloud();   // the paid-AI section lives in features/cloud/renderer/cloud.js
     if (P.renderHome) P.renderHome();   // the smart-house section lives in features/home/renderer/home.js
     const wa = (P.state.overview && P.state.overview.whatsapp) || { enabled: false };

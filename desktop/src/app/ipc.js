@@ -5,6 +5,7 @@ const panelIpc = require('../features/panel').ipc;
 const whatsappIpc = require('../features/whatsapp').ipc;
 const homeIpc = require('../features/home').ipc;
 const cloudIpc = require('../features/cloud').ipc;
+const autochatIpc = require('../features/autochat').ipc;
 const voiceIpc = require('../features/voice').ipc;
 const approvalsIpc = require('../features/approvals').ipc;
 const filesIpc = require('../features/files').ipc;
@@ -16,6 +17,7 @@ function registerIpc() {
   whatsappIpc.register();
   homeIpc.register();
   cloudIpc.register();
+  autochatIpc.register();
   voiceIpc.register();
   approvalsIpc.register();
   filesIpc.register();

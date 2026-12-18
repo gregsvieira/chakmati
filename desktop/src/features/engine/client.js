@@ -92,6 +92,21 @@ class EngineClient {
     return (await this._request(`/whatsapp/chats?limit=${Math.max(1, Math.min(Number(limit) || 60, 200))}`)).json();
   }
 
+  async autochatList() {
+    return (await this._request('/autochat')).json();
+  }
+
+  // Ticks a contact for the automatic chat: adds it (with the style and the choice of starting conversations) or turns it on again; `on: false` turns it off.
+  async autochatContact(chatId, name, on, { persona, initiate } = {}) {
+    if (!CHAT_ID.test(chatId) || chatId.endsWith('@g.us')) throw new Error('invalid chat id');
+    const list = await this.autochatList();
+    const found = list.contacts.find((c) => c.chat_id === chatId);
+    const json = { ...UI, 'content-type': 'application/json' };
+    if (found) return (await this._request(`/autochat/contacts/${found.id}/${on ? 'enable' : 'disable'}`, { method: 'POST', headers: UI })).json();
+    if (!on) return { ok: true };
+    return (await this._request('/autochat/contacts', { method: 'POST', headers: json, body: JSON.stringify({ chat_id: chatId, name, persona, initiate: !!initiate }) })).json();
+  }
+
   async messages(chatId, last = 40) {
     if (!CHAT_ID.test(chatId)) throw new Error('invalid chat id');
     const n = Math.max(1, Math.min(Number(last) || 40, 200));

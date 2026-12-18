@@ -56,6 +56,16 @@ function updateSetting(key, value) {
   }
   else if (key === 'personalities' && Array.isArray(value)) ctx.settings = settingsLib.normalize({ ...ctx.settings, personalities: value });
   else if (key === 'pronouns' && settingsLib.PRONOUNS.includes(value)) { ctx.settings.pronouns = value; engineService.syncPronouns(); }
+  else if (key === 'autochat' && typeof value === 'boolean') {
+    ctx.settings.autochat = value;   // the engine reads it at start
+    if (ctx.engineProcess) engineService.restartEngine().then(engineService.refreshOverview);
+  }
+  else if (key === 'autochatInitiate' && typeof value === 'boolean') ctx.settings.autochatInitiate = value;   // only given to the contacts ticked from now on
+  else if (key === 'autochatPersona' && typeof value === 'string') {
+    const before = ctx.settings.autochatPersona;
+    ctx.settings = settingsLib.normalize({ ...ctx.settings, autochatPersona: value });
+    if (ctx.settings.autochatPersona === before && value.trim() !== before) return false;   // empty, too long or with control characters: refused
+  }
   else if ((key === 'whatsapp' || key === 'calendar' || key === 'research' || key === 'home' || key === 'browser') && typeof value === 'boolean') {
     ctx.settings[key] = value;
     if (key === 'browser' && value && require('../installer').upgrade.extraMissing({ packaged: app.isPackaged, dataDir: app.getPath('userData'), extra: 'browser' })) {

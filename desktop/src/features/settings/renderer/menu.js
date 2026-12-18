@@ -11,6 +11,7 @@
     'Integrações': { name: 'Integrações', icon: 'M9 3v4M15 3v4M7 7h10v5a5 5 0 01-10 0V7zM12 17v4' },
     'Voz': { name: 'Voz', icon: 'M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM6 11a6 6 0 0012 0M12 17v4' },
     'IA paga': { name: 'IA paga', icon: 'M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z' },
+    'Conversa automática': { name: 'Conversa automática', icon: 'M4 5h12v8H9l-4 3v-3H4zM18 9h2v8h-1v3l-4-3h-5v-2' },
     'Assistente de Casa e Alexa': { name: 'Casa e Alexa', icon: 'M4 11l8-7 8 7v9H4zM10 20v-6h4v6' },
     'Jeito de falar': { name: 'Jeito de falar', icon: 'M4 5h16v11H9l-5 4V5z' },
     'Aparência': { name: 'Aparência', icon: 'M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2' },

@@ -172,6 +172,22 @@
             <button type="button" id="cloud-remove" class="ghost" hidden>Remover</button>
           </div>
         </section>
+        <section class="cat" id="autochat-section">
+          <h3>Conversa automática</h3>
+          <label class="switch"><input type="checkbox" id="set-autochat"><span class="track"></span>
+            <span class="switch-text">Conversar automaticamente
+              <small id="autochat-status">O Chakmati responde e puxa assunto sozinho, em seu nome, com os contatos marcados abaixo. Precisa do WhatsApp ligado.</small></span></label>
+          <div id="autochat-body" hidden>
+            <label class="field">Como você escreve<textarea id="autochat-persona" maxlength="1500" rows="3" spellcheck="false"></textarea></label>
+            <label class="switch"><input type="checkbox" id="autochat-initiate"><span class="track"></span>
+              <span class="switch-text">Puxar assunto
+                <small>Além de responder, começa uma conversa quando ela ficar parada por algumas horas (entre 9h e 22h). Vale para quem for marcado depois de mudar isto.</small></span></label>
+            <p class="hint">Conversar com:</p>
+            <div class="row"><input type="search" id="autochat-filter" maxlength="60" autocomplete="off" placeholder="Buscar contato" aria-label="Buscar contato"><button type="button" id="autochat-refresh" class="ghost">Atualizar lista</button></div>
+            <div id="autochat-list" role="group" aria-label="Contatos do WhatsApp"></div>
+            <p id="autochat-note" class="hint" role="status" hidden></p>
+          </div>
+        </section>
         <section class="cat" id="home-section">
           <h3>Assistente de Casa e Alexa</h3>
           <button type="button" id="home-open" class="ghost">Conectar Home Assistant</button>
@@ -424,6 +440,7 @@
   <script src="../../settings/renderer/settings.js"></script>
   <script src="../../settings/renderer/menu.js"></script>
   <script src="../../cloud/renderer/cloud.js"></script>
+  <script src="../../autochat/renderer/autochat.js"></script>
   <script src="../../home/modal-logic.js"></script>
   <script src="../../home/renderer/flow.js"></script>
   <script src="../../home/renderer/home.js"></script>

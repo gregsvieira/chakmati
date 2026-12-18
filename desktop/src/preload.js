@@ -93,6 +93,8 @@ contextBridge.exposeInMainWorld('assistant', {
     homePlayerControl: (id, action, text) => ipcRenderer.invoke('panel:home-player-control', typeof id === 'string' ? id : '', typeof action === 'string' ? action : '', typeof text === 'string' ? text : ''),
     homeDisconnect: () => ipcRenderer.invoke('panel:home-disconnect'),
     chats: () => ipcRenderer.invoke('panel:chats'),
+    autochatState: () => ipcRenderer.invoke('panel:autochat-state'),
+    autochatContact: (chatId, name, on) => ipcRenderer.invoke('panel:autochat-contact', typeof chatId === 'string' ? chatId : '', typeof name === 'string' ? name : '', on === true),
     messages: (chatId) => ipcRenderer.invoke('panel:messages', chatId),
     sendWa: (chatId, text) => ipcRenderer.invoke('panel:wa-send', chatId, text),
     audio: (chatId, messageId) => ipcRenderer.invoke('panel:audio', chatId, messageId),
